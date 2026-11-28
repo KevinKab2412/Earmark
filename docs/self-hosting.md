@@ -11,9 +11,11 @@ git clone https://github.com/K2412/Earmark.git
 cd Earmark
 composer setup            # installs deps, copies .env, generates key, migrates, builds assets
 php artisan earmark:create-first-user \
-    --email=you@example.com --name="Your Name" --password='your-secret'
+    --email=you@example.com --name="Your Name"
 composer run dev
 ```
+
+Set `EARMARK_FIRST_USER_PASSWORD` in `.env` to provide the first password, or leave it unset and the command will prompt without echoing it. Remove the variable after setup. Earmark allows at most two user accounts; each account password is hashed before storage.
 
 Open http://localhost:8000 and sign in. Registration is invite-only; later members
 join from Household settings.

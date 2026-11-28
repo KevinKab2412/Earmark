@@ -19,4 +19,6 @@ return [
         explode(',', (string) env('AUTH_ALLOWLIST', '')),
     ))),
 
+    'first_user_password' => env('EARMARK_FIRST_USER_PASSWORD'),
+
 ];

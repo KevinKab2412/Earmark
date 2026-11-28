@@ -19,6 +19,7 @@ function scenario(User $user, array $attributes = []): Scenario
         'contribution_years' => 20,
         'return_bps' => 500,
         'inflation_bps' => 200,
+        'created_by_user_id' => $user->id,
     ], $attributes));
 }
 

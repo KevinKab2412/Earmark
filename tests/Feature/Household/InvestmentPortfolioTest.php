@@ -7,8 +7,8 @@ use App\Services\Investment\InvestmentPortfolioService;
 test('performance derives gain and simple return from entered values', function () {
     $user = User::factory()->create();
     $household = $user->household();
-    Holding::factory()->create(['household_id' => $household->id, 'cost_basis_cents' => 100000, 'market_value_cents' => 150000]);
-    Holding::factory()->create(['household_id' => $household->id, 'cost_basis_cents' => 200000, 'market_value_cents' => 200000]);
+    Holding::factory()->create(['household_id' => $household->id, 'created_by_user_id' => $user->id, 'cost_basis_cents' => 100000, 'market_value_cents' => 150000]);
+    Holding::factory()->create(['household_id' => $household->id, 'created_by_user_id' => $user->id, 'cost_basis_cents' => 200000, 'market_value_cents' => 200000]);
 
     $performance = app(InvestmentPortfolioService::class)->performance($household);
 
@@ -21,8 +21,8 @@ test('performance derives gain and simple return from entered values', function 
 test('allocation reconciles to market values and sums to 100%', function () {
     $user = User::factory()->create();
     $household = $user->household();
-    Holding::factory()->create(['household_id' => $household->id, 'asset_class' => 'equity', 'market_value_cents' => 600000, 'target_allocation_bps' => 6000]);
-    Holding::factory()->create(['household_id' => $household->id, 'asset_class' => 'fixed_income', 'market_value_cents' => 400000, 'target_allocation_bps' => 4000]);
+    Holding::factory()->create(['household_id' => $household->id, 'created_by_user_id' => $user->id, 'asset_class' => 'equity', 'market_value_cents' => 600000, 'target_allocation_bps' => 6000]);
+    Holding::factory()->create(['household_id' => $household->id, 'created_by_user_id' => $user->id, 'asset_class' => 'fixed_income', 'market_value_cents' => 400000, 'target_allocation_bps' => 4000]);
 
     $allocation = collect(app(InvestmentPortfolioService::class)->allocation($household));
 

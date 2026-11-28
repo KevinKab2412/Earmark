@@ -59,10 +59,21 @@ test('a future-home goal links to a home-purchase position balance', function ()
         'household_id' => $household->id,
         'classification' => PositionClassification::Asset,
         'purpose' => PositionPurpose::HomePurchase,
+        'owner_user_id' => $user->id,
     ]);
-    Valuation::factory()->create(['financial_position_id' => $position->id, 'amount' => 45000, 'valued_at' => '2026-01-01']);
+    Valuation::factory()->create([
+        'financial_position_id' => $position->id,
+        'created_by_user_id' => $user->id,
+        'amount' => 45000,
+        'valued_at' => '2026-01-01',
+    ]);
 
-    $goal = Goal::factory()->create(['household_id' => $household->id, 'target_amount' => 100000, 'linked_position_id' => $position->id]);
+    $goal = Goal::factory()->create([
+        'household_id' => $household->id,
+        'created_by_user_id' => $user->id,
+        'target_amount' => 100000,
+        'linked_position_id' => $position->id,
+    ]);
 
     expect(app(GoalService::class)->currentAmount($goal))->toBe(45000);
 });
@@ -129,8 +140,8 @@ test('a goal can be created and the index renders progress', function () {
 
 test('goals can be reordered for payoff sequence', function () {
     $user = User::factory()->create();
-    $a = Goal::factory()->create(['household_id' => $user->household()->id, 'sort_order' => 0]);
-    $b = Goal::factory()->create(['household_id' => $user->household()->id, 'sort_order' => 1]);
+    $a = Goal::factory()->create(['household_id' => $user->household()->id, 'created_by_user_id' => $user->id, 'sort_order' => 0]);
+    $b = Goal::factory()->create(['household_id' => $user->household()->id, 'created_by_user_id' => $user->id, 'sort_order' => 1]);
 
     $this->actingAs($user)->post(route('household.goals.reorder'), ['ids' => [$b->id, $a->id]])->assertSessionHasNoErrors();
 

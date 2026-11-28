@@ -3,6 +3,8 @@
 use App\Enums\HouseholdRole;
 use App\Models\HouseholdInvitation;
 use App\Models\User;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 
 test('register screen is closed without an invite', function () {
     $response = $this->get(route('register'));
@@ -85,4 +87,50 @@ test('valid invite remembers itself in the session for the POST', function () {
 
     $response->assertSessionHasNoErrors();
     $this->assertDatabaseHas('users', ['email' => allowlistedEmail()]);
+});
+
+test('a third user cannot register through a valid invite', function () {
+    config()->set('access.auth_allowlist', [
+        'first@example.test',
+        'second@example.test',
+        'third@example.test',
+    ]);
+
+    $owner = User::factory()->create(['email' => 'first@example.test']);
+    User::factory()->create(['email' => 'second@example.test']);
+
+    $invitation = HouseholdInvitation::factory()->create([
+        'household_id' => $owner->household()->id,
+        'email' => 'third@example.test',
+        'invited_by' => $owner->id,
+    ]);
+
+    $this->get(route('register', ['invite' => $invitation->code]))->assertOk();
+
+    $this->post(route('register.store'), [
+        'name' => 'Third User',
+        'email' => 'third@example.test',
+        'password' => 'password-secret',
+        'password_confirmation' => 'password-secret',
+    ])->assertSessionHasErrors([
+        'email' => 'This Earmark installation is limited to two user accounts.',
+    ]);
+
+    $this->assertDatabaseMissing('users', ['email' => 'third@example.test']);
+    expect(User::count())->toBe(2);
+});
+
+test('the database rejects a third account even when it bypasses the user model', function () {
+    $users = User::factory()->count(2)->create();
+
+    expect(fn () => DB::table('users')->insert([
+        'name' => 'Third User',
+        'email' => 'third@example.test',
+        'password' => 'hashed-test-password',
+        'account_slot_id' => $users->first()->account_slot_id,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]))->toThrow(QueryException::class);
+
+    expect(User::count())->toBe(2);
 });

@@ -3,6 +3,7 @@
 use App\Models\Category;
 use App\Models\Household;
 use App\Models\User;
+use Illuminate\Support\Facades\Hash;
 
 test('creates first user and household when no users exist', function () {
     expect(User::count())->toBe(0);
@@ -28,6 +29,18 @@ test('creates first user and household when no users exist', function () {
     expect($household)->not->toBeNull();
     expect($user->ownsHousehold($household))->toBeTrue();
     expect(Category::query()->where('household_id', $household->id)->where('name', 'Transfer')->exists())->toBeTrue();
+});
+
+test('uses the configured first-user password when the command option is omitted', function () {
+    config()->set('access.first_user_password', 'environment-password');
+
+    $exitCode = Artisan::call('earmark:create-first-user', [
+        '--email' => 'first@example.com',
+        '--name' => 'First Owner',
+    ]);
+
+    expect($exitCode)->toBe(0, Artisan::output());
+    expect(Hash::check('environment-password', User::firstOrFail()->password))->toBeTrue();
 });
 
 test('refuses to run when any user already exists', function () {

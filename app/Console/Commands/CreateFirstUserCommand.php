@@ -28,7 +28,7 @@ class CreateFirstUserCommand extends Command
 
         $email = $this->option('email') ?: $this->ask('Email');
         $name = $this->option('name') ?: $this->ask('Name');
-        $password = $this->option('password') ?: $this->secret('Password');
+        $password = $this->option('password') ?: config('access.first_user_password') ?: $this->secret('Password');
 
         $validator = Validator::make(
             ['email' => $email, 'name' => $name, 'password' => $password],

@@ -16,10 +16,11 @@ Household envelope budget and net worth for two adults. Money is stored as integ
 composer setup
 php artisan earmark:create-first-user \
     --email=you@example.com \
-    --name="Your Name" \
-    --password='your-secret'
+    --name="Your Name"
 composer run dev
 ```
+
+Set `EARMARK_FIRST_USER_PASSWORD` in `.env` to provide the first password, or leave it unset and the command will prompt without echoing it. Remove the variable after setup. Earmark allows at most two user accounts; each account password is hashed before storage.
 
 `composer setup` installs PHP and Node dependencies, copies `.env`, generates the app key, runs migrations, and builds front-end assets.
 

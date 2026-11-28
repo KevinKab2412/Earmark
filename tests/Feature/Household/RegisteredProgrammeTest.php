@@ -14,10 +14,10 @@ test('contributions sum by year, distinct from other events', function () {
     $user = User::factory()->create();
     $rrsp = registeredAccount($user);
 
-    RegisteredAccountEvent::factory()->create(['account_id' => $rrsp->id, 'type' => 'contribution', 'amount' => 500000, 'plan_year' => 2026]);
-    RegisteredAccountEvent::factory()->create(['account_id' => $rrsp->id, 'type' => 'contribution', 'amount' => 200000, 'plan_year' => 2026]);
-    RegisteredAccountEvent::factory()->create(['account_id' => $rrsp->id, 'type' => 'contribution', 'amount' => 999999, 'plan_year' => 2025]);
-    RegisteredAccountEvent::factory()->create(['account_id' => $rrsp->id, 'type' => 'hbp_withdrawal', 'amount' => 100000, 'plan_year' => 2026]);
+    RegisteredAccountEvent::factory()->create(['account_id' => $rrsp->id, 'created_by_user_id' => $user->id, 'type' => 'contribution', 'amount' => 500000, 'plan_year' => 2026]);
+    RegisteredAccountEvent::factory()->create(['account_id' => $rrsp->id, 'created_by_user_id' => $user->id, 'type' => 'contribution', 'amount' => 200000, 'plan_year' => 2026]);
+    RegisteredAccountEvent::factory()->create(['account_id' => $rrsp->id, 'created_by_user_id' => $user->id, 'type' => 'contribution', 'amount' => 999999, 'plan_year' => 2025]);
+    RegisteredAccountEvent::factory()->create(['account_id' => $rrsp->id, 'created_by_user_id' => $user->id, 'type' => 'hbp_withdrawal', 'amount' => 100000, 'plan_year' => 2026]);
 
     expect(app(CanadianProgrammeService::class)->contributions($rrsp, 2026))->toBe(700000);
 });
@@ -26,8 +26,8 @@ test('HBP withdrawals, repayments, outstanding, and required repayment stay dist
     $user = User::factory()->create();
     $rrsp = registeredAccount($user);
 
-    RegisteredAccountEvent::factory()->create(['account_id' => $rrsp->id, 'type' => 'hbp_withdrawal', 'amount' => 3000000, 'plan_year' => 2024]);
-    RegisteredAccountEvent::factory()->create(['account_id' => $rrsp->id, 'type' => 'hbp_repayment', 'amount' => 200000, 'plan_year' => 2026]);
+    RegisteredAccountEvent::factory()->create(['account_id' => $rrsp->id, 'created_by_user_id' => $user->id, 'type' => 'hbp_withdrawal', 'amount' => 3000000, 'plan_year' => 2024]);
+    RegisteredAccountEvent::factory()->create(['account_id' => $rrsp->id, 'created_by_user_id' => $user->id, 'type' => 'hbp_repayment', 'amount' => 200000, 'plan_year' => 2026]);
 
     $service = app(CanadianProgrammeService::class);
 
@@ -40,7 +40,7 @@ test('HBP withdrawals, repayments, outstanding, and required repayment stay dist
 test('an authoritative room override supersedes the estimate with an as-of date', function () {
     $user = User::factory()->create();
     $tfsa = registeredAccount($user, 'tfsa');
-    RegisteredAccountEvent::factory()->create(['account_id' => $tfsa->id, 'type' => 'contribution', 'amount' => 300000, 'plan_year' => 2026]);
+    RegisteredAccountEvent::factory()->create(['account_id' => $tfsa->id, 'created_by_user_id' => $user->id, 'type' => 'contribution', 'amount' => 300000, 'plan_year' => 2026]);
 
     $service = app(CanadianProgrammeService::class);
 
@@ -49,7 +49,7 @@ test('an authoritative room override supersedes the estimate with an as-of date'
     expect($estimate['amount'])->toBe(400000)->and($estimate['authoritative'])->toBeFalse();
 
     RegisteredAccountEvent::factory()->create([
-        'account_id' => $tfsa->id, 'type' => 'room_override', 'amount' => 512300, 'plan_year' => 2026, 'as_of' => '2026-03-01',
+        'account_id' => $tfsa->id, 'created_by_user_id' => $user->id, 'type' => 'room_override', 'amount' => 512300, 'plan_year' => 2026, 'as_of' => '2026-03-01',
     ]);
 
     $override = $service->room($tfsa, 700000, 2026);
@@ -62,7 +62,7 @@ test('spousal accounts keep individual room separate', function () {
     $user = User::factory()->create();
     $mine = registeredAccount($user, 'rrsp');
     $spouse = registeredAccount($user, 'rrsp');
-    RegisteredAccountEvent::factory()->create(['account_id' => $mine->id, 'type' => 'contribution', 'amount' => 1000000, 'plan_year' => 2026]);
+    RegisteredAccountEvent::factory()->create(['account_id' => $mine->id, 'created_by_user_id' => $user->id, 'type' => 'contribution', 'amount' => 1000000, 'plan_year' => 2026]);
 
     $service = app(CanadianProgrammeService::class);
 
