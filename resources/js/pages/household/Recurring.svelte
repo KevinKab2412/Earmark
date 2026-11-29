@@ -106,7 +106,7 @@
 <AppHead title="Recurring" />
 
 <div class="flex flex-col gap-4 px-6 py-5">
-    <div class="flex items-center justify-between">
+    <div class="flex flex-wrap items-center justify-between gap-4">
         <Heading
             title="Recurring cash flow"
             description="Detected candidates are suggestions from your reviewed history — confirm or dismiss them. Confirmed schedules drive upcoming cash flow."

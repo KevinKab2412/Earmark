@@ -162,7 +162,7 @@
         <Button
             type="button"
             variant="ghost"
-            class="text-base font-semibold text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
+            class="text-base font-semibold text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:text-emerald-400 dark:hover:bg-emerald-950/50 dark:hover:text-emerald-300"
             onclick={openCreateGroup}
             data-test="create-category-group"
         >
@@ -170,15 +170,15 @@
         </Button>
     </div>
 
-    <div class="flex flex-wrap gap-2 border-b border-neutral-200" role="tablist" aria-label="Category direction">
+    <div class="flex flex-wrap gap-2 border-b border-border" role="tablist" aria-label="Category direction">
         {#each directions as item (item.key)}
             <button
                 type="button"
                 role="tab"
                 aria-selected={direction === item.key}
                 class="border-b-2 px-3 py-2 text-sm font-medium transition-colors {direction === item.key
-                    ? 'border-emerald-600 text-emerald-700'
-                    : 'border-transparent text-neutral-500 hover:text-neutral-800'}"
+                    ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
+                    : 'border-transparent text-muted-foreground hover:text-foreground'}"
                 onclick={() => (direction = item.key)}
                 data-test="category-tab-{item.key}"
             >
@@ -188,20 +188,20 @@
     </div>
 
     {#if visibleGroups.length === 0}
-        <section class="rounded-2xl border border-dashed border-neutral-300 bg-neutral-50 px-6 py-12 text-center">
+        <section class="rounded-2xl border border-dashed border-border bg-muted/20 px-6 py-12 text-center">
             <h2 class="text-lg font-semibold">No {direction === 'expense' ? 'expense' : direction} groups yet</h2>
             <p class="mx-auto mt-2 max-w-md text-sm text-muted-foreground">Create a group to organize related categories. Budgets are set on each category.</p>
-            <Button type="button" class="mt-5 bg-emerald-600 text-white hover:bg-emerald-700" onclick={openCreateGroup}>Create group</Button>
+            <Button type="button" class="mt-5 bg-primary text-primary-foreground hover:bg-primary/90" onclick={openCreateGroup}>Create group</Button>
         </section>
     {:else}
         <div class="flex flex-col gap-5">
             {#each visibleGroups as group (group.id)}
-                <section class="overflow-hidden rounded-2xl bg-stone-100" data-test="category-group-{group.id}">
-                    <header class="flex items-center gap-3 border-b border-stone-200 px-5 py-4 sm:px-7">
+                <section class="overflow-hidden rounded-2xl border border-border bg-muted/30" data-test="category-group-{group.id}">
+                    <header class="flex items-center gap-3 border-b border-border px-5 py-4 sm:px-7">
                         <h2 class="text-lg font-semibold">{group.name}</h2>
                         <button
                             type="button"
-                            class="text-sm font-medium text-neutral-500 hover:text-neutral-900"
+                            class="text-sm font-medium text-muted-foreground hover:text-foreground"
                             onclick={() => openEditGroup(group)}
                             data-test="edit-group-{group.id}"
                         >
@@ -211,7 +211,7 @@
 
                     <div class="flex flex-col gap-2 px-4 py-4 sm:px-6">
                         {#each group.categories as category (category.id)}
-                            <div class="flex min-h-16 items-center gap-3 rounded-xl bg-white px-4 py-3 shadow-sm">
+                            <div class="flex min-h-16 items-center gap-3 rounded-xl border border-border/60 bg-card px-4 py-3 shadow-sm">
                                 <span class="w-8 shrink-0 text-center text-xl" aria-hidden="true">{category.icon ?? '◦'}</span>
                                 <span class="min-w-0 flex-1 truncate text-base">{category.name}</span>
                                 {#if category.kind === 'balance_adjustment'}
@@ -221,7 +221,7 @@
                                     type="button"
                                     variant="ghost"
                                     size="sm"
-                                    class="text-neutral-500 hover:text-neutral-900"
+                                    class="text-muted-foreground hover:text-foreground"
                                     onclick={() => openEditCategory(group, category)}
                                     data-test="edit-category-{category.id}"
                                 >
@@ -229,14 +229,14 @@
                                 </Button>
                             </div>
                         {:else}
-                            <p class="rounded-xl bg-white px-4 py-5 text-sm text-muted-foreground">No categories in this group yet.</p>
+                            <p class="rounded-xl bg-card px-4 py-5 text-sm text-muted-foreground">No categories in this group yet.</p>
                         {/each}
                     </div>
 
                     <div class="px-5 pb-4 sm:px-7">
                         <button
                             type="button"
-                            class="text-sm font-semibold text-neutral-500 hover:text-emerald-700"
+                            class="text-sm font-semibold text-muted-foreground hover:text-emerald-700 dark:hover:text-emerald-400"
                             onclick={() => openCreateCategory(group)}
                             data-test="create-category-in-{group.id}"
                         >
@@ -264,7 +264,7 @@
             <Button type="button" variant="ghost" onclick={() => (groupDialogOpen = false)}>Cancel</Button>
             <Button
                 type="button"
-                class="bg-emerald-600 text-white hover:bg-emerald-700"
+                class="bg-primary text-primary-foreground hover:bg-primary/90"
                 onclick={saveGroup}
                 disabled={groupName.trim() === ''}
                 data-test="submit-category-group"
@@ -320,7 +320,7 @@
             <Button type="button" variant="ghost" onclick={() => (categoryDialogOpen = false)}>Cancel</Button>
             <Button
                 type="button"
-                class="bg-emerald-600 text-white hover:bg-emerald-700"
+                class="bg-primary text-primary-foreground hover:bg-primary/90"
                 onclick={saveCategory}
                 disabled={categoryForm.name.trim() === ''}
                 data-test="submit-category"

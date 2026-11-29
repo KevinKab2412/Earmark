@@ -64,7 +64,7 @@
 <AppHead title="Registered accounts" />
 
 <div class="flex flex-col gap-4 px-6 py-5">
-    <div class="flex items-center justify-between">
+    <div class="flex flex-wrap items-center justify-between gap-4">
         <Heading title="Registered accounts" description={`TFSA, RRSP, FHSA, RESP context for ${year}. Contribution room is an estimate until you enter an authoritative CRA value.`} />
         <Button type="button" data-test="open-record-event" onclick={() => (showForm = true)}>Record event</Button>
     </div>
@@ -87,9 +87,9 @@
                             <div>
                                 Room: <span class="font-mono">{account.room.amount}</span>
                                 {#if account.room.authoritative}
-                                    <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">CRA · {account.room.as_of}</span>
+                                    <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">CRA · {account.room.as_of}</span>
                                 {:else}
-                                    <span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">estimate</span>
+                                    <span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">estimate</span>
                                 {/if}
                             </div>
                         </div>

@@ -128,7 +128,7 @@
 
         {#if preview}
             <div
-                class="rounded-lg p-3 text-sm {preview.matched ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}"
+                class="rounded-lg p-3 text-sm {preview.matched ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300' : 'bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-300'}"
                 data-test="recon-result"
             >
                 Calculated cleared balance: {preview.calculated_formatted}.

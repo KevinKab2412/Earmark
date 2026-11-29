@@ -101,7 +101,7 @@
             </p>
             <input type="file" accept="application/json,.json" onchange={onRestoreFile} data-test="restore-file" />
             {#if restoring}<p class="text-sm text-muted-foreground">Restoring…</p>{/if}
-            {#if restoreError}<p class="text-sm text-red-600">{restoreError}</p>{/if}
+            {#if restoreError}<p class="text-sm text-red-600 dark:text-red-400">{restoreError}</p>{/if}
         </div>
     </div>
 

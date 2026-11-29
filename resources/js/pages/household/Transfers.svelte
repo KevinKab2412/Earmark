@@ -107,7 +107,7 @@
 <AppHead title="Transfers" />
 
 <div class="flex flex-col gap-4 px-6 py-5">
-    <div class="flex items-center justify-between gap-4">
+    <div class="flex flex-wrap items-center justify-between gap-4">
         <Heading title="Transfers" />
         <Button
             type="button"

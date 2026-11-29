@@ -58,7 +58,7 @@
 <AppHead title="Assumptions" />
 
 <div class="flex flex-col gap-4 px-6 py-5">
-    <div class="flex items-center justify-between">
+    <div class="flex flex-wrap items-center justify-between gap-4">
         <Heading title="Planning assumptions" description={`Effective-dated, source-labelled Canadian assumptions used by projections and scenarios (${year}). Override any value with your own source.`} />
         <Button type="button" data-test="open-override" onclick={() => (showForm = true)}>Override an assumption</Button>
     </div>
@@ -92,12 +92,12 @@
                         <td class="px-4 py-3">
                             <span class="flex gap-1 text-xs">
                                 {#if row.is_override}
-                                    <span class="rounded-full bg-sky-100 px-2 py-0.5 text-sky-800">Override</span>
+                                    <span class="rounded-full bg-sky-100 px-2 py-0.5 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300">Override</span>
                                 {:else}
                                     <span class="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">System</span>
                                 {/if}
                                 {#if row.stale}
-                                    <span class="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">Stale source</span>
+                                    <span class="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">Stale source</span>
                                 {/if}
                             </span>
                         </td>

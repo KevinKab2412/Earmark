@@ -76,6 +76,25 @@ it('keeps the category plan editor inside the mobile viewport', function () {
     $page->assertScreenshotMatches(false);
 });
 
+it('saves a planned category amount from the budget editor', function () {
+    $this->travelTo('2026-11-01 12:00:00');
+
+    $user = actingAsOwner();
+    $category = $user->household()->categories()->where('name', 'Groceries')->firstOrFail();
+
+    $page = visit('/household/plan')
+        ->click('[data-test="show-unbudgeted-'.$category->category_group_id.'"]')
+        ->click('@edit-category-budget')
+        ->fill('#budget-'.$category->id, '400.00');
+
+    $page->click('Save');
+    $page->assertNoJavaScriptErrors();
+
+    expect((int) $category->budgetPlans()
+        ->whereDate('effective_month', '2026-11-01')
+        ->value('planned_amount'))->toBe(40000);
+});
+
 it('creates category groups and budgets individual categories by month', function () {
     $this->travelTo('2026-09-07 12:00:00');
 

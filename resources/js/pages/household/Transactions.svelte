@@ -509,21 +509,21 @@
                             </td>
                             <td
                                 class="px-4 py-3 text-right font-mono {transaction.amount > 0
-                                    ? 'text-emerald-600'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
                                     : ''}"
                             >{transaction.amount_formatted}</td>
                             <td class="px-4 py-3">
                                 <div class="flex flex-col items-start gap-1 text-xs">
                                     {#if transaction.cleared}
-                                        <span class="whitespace-nowrap rounded-full bg-sky-100 px-2 py-0.5 text-sky-800">Cleared</span>
+                                        <span class="whitespace-nowrap rounded-full bg-sky-100 px-2 py-0.5 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300">Cleared</span>
                                     {/if}
                                     {#if transaction.reviewed}
-                                        <span class="whitespace-nowrap rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-800">Reviewed</span>
+                                        <span class="whitespace-nowrap rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">Reviewed</span>
                                     {:else}
-                                        <span class="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">Needs review</span>
+                                        <span class="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">Needs review</span>
                                     {/if}
                                     {#if transaction.assignee}
-                                        <span class="whitespace-nowrap rounded-full bg-violet-100 px-2 py-0.5 text-violet-800">→ {transaction.assignee}</span>
+                                        <span class="whitespace-nowrap rounded-full bg-violet-100 px-2 py-0.5 text-violet-800 dark:bg-violet-950/50 dark:text-violet-300">→ {transaction.assignee}</span>
                                     {/if}
                                 </div>
                             </td>
@@ -560,7 +560,7 @@
                                         onclick={() => destroy(transaction)}
                                         data-test="delete-row"
                                     >
-                                        <Trash2 class="size-4 text-red-600" />
+                                        <Trash2 class="size-4 text-red-600 dark:text-red-400" />
                                     </Button>
                                 </div>
                             </td>
@@ -688,7 +688,7 @@
                     {/each}
                     <div class="mt-2 flex items-center justify-between text-xs">
                         <Button type="button" variant="outline" onclick={addAllocation}>Add allocation</Button>
-                        <span class={splitTotal === Number(editForm.amount) ? 'text-muted-foreground' : 'text-red-600'}>
+                        <span class={splitTotal === Number(editForm.amount) ? 'text-muted-foreground' : 'text-red-600 dark:text-red-400'}>
                             Allocated {splitTotal} / {editForm.amount} cents
                         </span>
                     </div>

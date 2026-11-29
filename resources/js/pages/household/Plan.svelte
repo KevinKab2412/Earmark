@@ -192,7 +192,7 @@
         router.post(
             PlanController.setCategoryBudget(category.id).url,
             {
-                amount: budgetDraft,
+                amount: String(budgetDraft),
                 year,
                 month,
                 apply_to_future_months: applyToFutureMonths,
@@ -370,7 +370,7 @@
             return '';
         }
 
-        return selected.available_cents < 0 ? 'text-red-600' : 'text-emerald-700';
+        return selected.available_cents < 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400';
     }
 
     function selectedMoveCategory(field: MoveCategoryField): Category | undefined {
@@ -463,7 +463,7 @@
     }}
 />
 
-<div class="flex w-full flex-col gap-4 bg-neutral-50 p-4" data-test="plan-page">
+<div class="flex w-full flex-col gap-4 bg-background p-4" data-test="plan-page">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between lg:hidden">
         <div class="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" asChild>
@@ -485,12 +485,12 @@
         </div>
         <div class="flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" size="sm" onclick={() => (groupOpen = true)}>Add group</Button>
-            <Button type="button" size="sm" class="bg-emerald-600 text-white hover:bg-emerald-700" onclick={openCategoryDialog}>Add category</Button>
+            <Button type="button" size="sm" class="bg-primary text-primary-foreground hover:bg-primary/90" onclick={openCategoryDialog}>Add category</Button>
         </div>
     </div>
 
     <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_29rem]" data-test="plan-columns">
-    <div class="overflow-hidden rounded-lg border border-neutral-200 bg-white" data-test="plan-table">
+    <div class="overflow-hidden rounded-lg border border-border bg-card text-card-foreground" data-test="plan-table">
         {#if groups.length === 0}
             <div class="p-10 text-center">
                 <h2 class="text-lg font-semibold">Start with a category group</h2>
@@ -500,35 +500,35 @@
         {:else}
             {#each budgetSections as section (section.key)}
                 <section class="border-b last:border-b-0">
-                    <div class="{planRow} border-b border-neutral-200 bg-white py-2 text-sm font-semibold">
+                    <div class="{planRow} border-b border-border bg-card py-2 text-sm font-semibold">
                         <button type="button" class="flex min-w-0 items-center gap-2 text-left" onclick={() => toggleSection(section.key)} aria-expanded={!collapsedSections.includes(section.key)}>
                             <span class="text-muted-foreground">{collapsedSections.includes(section.key) ? '▸' : '▾'}</span>
                             <span class="truncate">{section.label}</span>
                         </button>
                         {#if section.key !== 'transfer'}
-                            <span class="hidden text-center text-xs font-normal text-neutral-500 sm:block">
+                            <span class="hidden text-center text-xs font-normal text-muted-foreground sm:block">
                                 Progress
                                 <span class="sr-only">. The line marks today's pace through the month.</span>
                             </span>
-                            <span class="hidden text-right text-xs font-normal text-neutral-500 sm:block">Planned</span>
-                            <span class="hidden text-right text-xs font-normal text-neutral-500 sm:block">Actual</span>
-                            <span class="hidden text-right text-xs font-normal text-neutral-500 sm:block">Remaining</span>
+                            <span class="hidden text-right text-xs font-normal text-muted-foreground sm:block">Planned</span>
+                            <span class="hidden text-right text-xs font-normal text-muted-foreground sm:block">Actual</span>
+                            <span class="hidden text-right text-xs font-normal text-muted-foreground sm:block">Remaining</span>
                         {/if}
                     </div>
 
                     {#if !collapsedSections.includes(section.key)}
                         {#each section.groups as group (group.id)}
                 <section class="border-b last:border-b-0" data-test="category-group">
-                    <div class="{planRow} bg-neutral-50 py-2">
+                    <div class="{planRow} bg-muted/40 py-2">
                         <button type="button" class="flex min-w-0 items-center gap-2 text-left" onclick={() => toggleGroup(group.id)} aria-expanded={!collapsedGroups.includes(group.id)}>
-                            <span class="text-neutral-400">{collapsedGroups.includes(group.id) ? '▸' : '▾'}</span>
+                            <span class="text-muted-foreground">{collapsedGroups.includes(group.id) ? '▸' : '▾'}</span>
                             <span class="truncate text-sm font-semibold">{group.name}</span>
-                            <span class="text-xs text-neutral-500">{group.categories.length}</span>
+                            <span class="text-xs text-muted-foreground">{group.categories.length}</span>
                         </button>
                         {#if section.key !== 'transfer'}
                             <span class="hidden sm:block"></span>
                             <span class="hidden text-right text-sm font-medium tabular-nums sm:block">{formatCents(group.planned_cents)}</span>
-                            <span class="hidden text-right text-sm tabular-nums text-neutral-700 sm:block">{formatCents(group.activity_cents)}</span>
+                            <span class="hidden text-right text-sm tabular-nums sm:block">{formatCents(group.activity_cents)}</span>
                             <span class="hidden text-right text-sm font-medium tabular-nums sm:block">{formatCents(group.available_cents)}</span>
                         {/if}
                     </div>
@@ -541,7 +541,7 @@
                             {@const visibleCategories = group.categories.filter((category) => shownUnbudgeted.includes(group.id) || !isUnbudgeted(category))}
                             <div>
                                 {#each visibleCategories as category (category.id)}
-                    <div class="{planRow} border-b border-neutral-100 bg-white py-1.5 last:border-b-0" data-test="category-budget-row">
+                    <div class="{planRow} border-b border-border/60 bg-card py-1.5 last:border-b-0" data-test="category-budget-row">
                                         <div class="col-start-1 row-start-1 min-w-0">
                                             <div class="flex items-center gap-2">
                                                 {#if category.icon}
@@ -559,12 +559,12 @@
                                         <div class="col-span-2 col-start-1 row-start-2 sm:col-span-1 sm:col-start-2 sm:row-start-1">
                                             {#if category.budgetable}
                                                 {@const tone = progressTone(category)}
-                                                <div class="relative h-1.5 rounded-full bg-neutral-200" role="img" aria-label={`${category.name} progress`}>
+                                                <div class="relative h-1.5 rounded-full bg-muted" role="img" aria-label={`${category.name} progress`}>
                                                     <div
                                                         class="h-full rounded-full {tone === 'over' ? 'bg-red-500' : tone === 'ok' ? 'bg-emerald-600' : 'bg-transparent'}"
                                                         style="width: {progressFill(category)}%"
                                                     ></div>
-                                                    <span class="absolute inset-y-0 w-px bg-neutral-900" style="left: {pace}%"></span>
+                                                    <span class="absolute inset-y-0 w-px bg-foreground" style="left: {pace}%"></span>
                                                 </div>
                                             {:else}
                                                 <p class="text-xs text-muted-foreground">{directionLabel(category.direction)}</p>
@@ -573,7 +573,7 @@
                                         <div class="relative col-start-1 row-start-3 sm:col-start-3 sm:row-start-1">
                                             <p class="text-xs text-muted-foreground sm:hidden">Planned</p>
                                             {#if category.budgetable}
-                                                <button type="button" class="h-8 w-full rounded-md border border-neutral-200 bg-white px-2 text-right text-sm tabular-nums hover:border-emerald-600 focus-visible:outline-2 focus-visible:outline-emerald-600" onclick={(event) => openBudgetEditor(category, event)} aria-expanded={editingCategoryId === category.id} data-test="edit-category-budget">
+                                                <button type="button" class="h-8 w-full rounded-md border border-input bg-background px-2 text-right text-sm tabular-nums hover:border-emerald-600 focus-visible:outline-2 focus-visible:outline-emerald-600" onclick={(event) => openBudgetEditor(category, event)} aria-label={`Plan ${category.name}`} aria-expanded={editingCategoryId === category.id} data-test="edit-category-budget">
                                                     {category.planned}
                                                 </button>
                                             {:else}
@@ -588,7 +588,7 @@
                                             {#if category.budgetable}
                                                 <button
                                                     type="button"
-                                                    class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-sm font-medium tabular-nums {category.available_cents < 0 ? 'bg-red-50 text-red-600' : category.available_cents > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-neutral-100 text-neutral-700'}"
+                                                    class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-sm font-medium tabular-nums {category.available_cents < 0 ? 'bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-300' : category.available_cents > 0 ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300' : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200'}"
                                                     data-test="open-move-money"
                                                     data-category-id={category.id}
                                                     onclick={(event) => openMove(event)}
@@ -606,7 +606,7 @@
                                     </div>
                                 {/each}
                                 {#if hiddenCount > 0}
-                                    <button type="button" class="px-5 py-3 text-sm font-medium text-emerald-700" data-test={`show-unbudgeted-${group.id}`} onclick={() => toggleUnbudgeted(group.id)}>
+                                    <button type="button" class="px-5 py-3 text-sm font-medium text-emerald-700 dark:text-emerald-400" data-test={`show-unbudgeted-${group.id}`} onclick={() => toggleUnbudgeted(group.id)}>
                                         {shownUnbudgeted.includes(group.id) ? 'Hide unbudgeted' : `Show ${hiddenCount} unbudgeted`}
                                     </button>
                                 {/if}
@@ -619,7 +619,7 @@
                             {@const incomePlanned = section.groups.reduce((sum, group) => sum + group.planned_cents, 0)}
                             {@const incomeActual = section.groups.reduce((sum, group) => sum + group.activity_cents, 0)}
                             {@const incomeRemaining = section.groups.reduce((sum, group) => sum + group.available_cents, 0)}
-                            <div class="{planRow} border-t border-neutral-200 bg-white py-2.5 text-sm font-semibold" data-test="total-income">
+                            <div class="{planRow} border-t border-border bg-card py-2.5 text-sm font-semibold" data-test="total-income">
                                 <span>Total Income</span>
                                 <span class="hidden sm:block"></span>
                                 <span class="text-right tabular-nums">{formatCents(incomePlanned)}</span>
@@ -632,33 +632,33 @@
             {/each}
         {/if}
     </div>
-    <aside class="rounded-lg border border-neutral-200 bg-white p-4 lg:sticky lg:top-4" data-test="left-to-budget">
-        <h2 class="text-sm font-medium text-neutral-500">Left to budget</h2>
-        <p class="mt-1 text-3xl font-semibold tabular-nums text-emerald-700">{budgetSummary.left_to_budget}</p>
+    <aside class="rounded-lg border border-border bg-card p-4 lg:sticky lg:top-4" data-test="left-to-budget">
+        <h2 class="text-sm font-medium text-muted-foreground">Left to budget</h2>
+        <p class="mt-1 text-3xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">{budgetSummary.left_to_budget}</p>
         <div class="mt-4 space-y-3">
             <div data-test="plan-income-bar">
-                <div class="mb-1 flex justify-between text-xs text-neutral-500">
+                <div class="mb-1 flex justify-between text-xs text-muted-foreground">
                     <span>Earned</span>
                     <span class="tabular-nums">{budgetSummary.income.actual}</span>
                 </div>
-                <div class="h-2 overflow-hidden rounded-full bg-neutral-200" role="img" aria-label="Income earned versus remaining">
+                <div class="h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label="Income earned versus remaining">
                     <div class="h-full rounded-full {meterIsOver(budgetSummary.income.actual_cents, budgetSummary.income.planned_cents) ? 'bg-red-500' : 'bg-emerald-600'}" style="width: {meterPercent(budgetSummary.income.actual_cents, budgetSummary.income.planned_cents)}%"></div>
                 </div>
             </div>
             <div data-test="plan-expense-bar">
-                <div class="mb-1 flex justify-between text-xs text-neutral-500">
+                <div class="mb-1 flex justify-between text-xs text-muted-foreground">
                     <span>Spent</span>
                     <span class="tabular-nums">{budgetSummary.expenses.actual}</span>
                 </div>
-                <div class="h-2 overflow-hidden rounded-full bg-neutral-200" role="img" aria-label="Expenses spent versus remaining">
+                <div class="h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label="Expenses spent versus remaining">
                     <div class="h-full rounded-full {meterIsOver(budgetSummary.expenses.actual_cents, budgetSummary.expenses.planned_cents) ? 'bg-red-500' : 'bg-emerald-600'}" style="width: {meterPercent(budgetSummary.expenses.actual_cents, budgetSummary.expenses.planned_cents)}%"></div>
                 </div>
             </div>
         </div>
-        <div class="mt-4 flex gap-3 border-b border-neutral-200 text-sm">
-            <button type="button" class="-mb-px border-b-2 px-0.5 pb-2 {summaryTab === 'summary' ? 'border-emerald-600 font-semibold text-emerald-700' : 'border-transparent text-neutral-500'}" onclick={() => (summaryTab = 'summary')}>Summary</button>
-            <button type="button" class="-mb-px border-b-2 px-0.5 pb-2 {summaryTab === 'income' ? 'border-emerald-600 font-semibold text-emerald-700' : 'border-transparent text-neutral-500'}" onclick={() => (summaryTab = 'income')}>Income</button>
-            <button type="button" class="-mb-px border-b-2 px-0.5 pb-2 {summaryTab === 'expenses' ? 'border-emerald-600 font-semibold text-emerald-700' : 'border-transparent text-neutral-500'}" onclick={() => (summaryTab = 'expenses')}>Expenses</button>
+        <div class="mt-4 flex gap-3 border-b border-border text-sm">
+            <button type="button" class="-mb-px border-b-2 px-0.5 pb-2 {summaryTab === 'summary' ? 'border-emerald-600 font-semibold text-emerald-700 dark:text-emerald-400' : 'border-transparent text-muted-foreground'}" onclick={() => (summaryTab = 'summary')}>Summary</button>
+            <button type="button" class="-mb-px border-b-2 px-0.5 pb-2 {summaryTab === 'income' ? 'border-emerald-600 font-semibold text-emerald-700 dark:text-emerald-400' : 'border-transparent text-muted-foreground'}" onclick={() => (summaryTab = 'income')}>Income</button>
+            <button type="button" class="-mb-px border-b-2 px-0.5 pb-2 {summaryTab === 'expenses' ? 'border-emerald-600 font-semibold text-emerald-700 dark:text-emerald-400' : 'border-transparent text-muted-foreground'}" onclick={() => (summaryTab = 'expenses')}>Expenses</button>
         </div>
         <dl class="mt-3 space-y-2 text-sm">
             {#if summaryTab === 'income'}
@@ -672,7 +672,7 @@
                 <div class="flex justify-between"><dt>Expenses</dt><dd class="tabular-nums">{budgetSummary.expenses.planned}</dd></div>
             {/if}
         </dl>
-        <a class="mt-4 inline-flex text-sm font-medium text-emerald-700" href={toUrl(planExport({ query: { year, month } }))} data-test="download-plan-csv">Download CSV</a>
+        <a class="mt-4 inline-flex text-sm font-medium text-emerald-700 dark:text-emerald-400" href={toUrl(planExport({ query: { year, month } }))} data-test="download-plan-csv">Download CSV</a>
     </aside>
     </div>
 </div>
@@ -710,7 +710,7 @@
         {/if}
         <div class="mt-4 flex justify-end gap-2">
             <Button type="button" size="sm" variant="ghost" onclick={() => (editingCategoryId = null)}>Cancel</Button>
-            <Button type="button" size="sm" class="bg-emerald-600 text-white hover:bg-emerald-700" onclick={() => saveBudget(editingCategory)}>Save</Button>
+            <Button type="button" size="sm" class="bg-primary text-primary-foreground hover:bg-primary/90" onclick={() => saveBudget(editingCategory)}>Save</Button>
         </div>
     </div>
 {/if}
@@ -738,7 +738,7 @@
                     <Label for="move-amount" class="text-lg font-semibold md:text-[22px]">Amount</Label>
                     <div class="relative">
                         <span class="pointer-events-none absolute top-1/2 left-6 -translate-y-1/2 text-2xl">$</span>
-                        <Input id="move-amount" type="number" min="0" step="0.01" bind:value={moveForm.amount} class="h-[72px] rounded-[16px] border-neutral-300 pl-12 text-2xl shadow-none" />
+                        <Input id="move-amount" type="number" min="0" step="0.01" bind:value={moveForm.amount} class="h-[72px] rounded-[16px] border-input pl-12 text-2xl shadow-none" />
                     </div>
                     <InputError message={moveErrors.amount} />
                 </div>
@@ -754,7 +754,7 @@
                     <button type="button" class="self-start text-sm font-medium text-muted-foreground underline-offset-4 hover:underline" onclick={() => (moveMemoOpen = true)} data-test="add-move-memo">Add a note</button>
                 {/if}
                 <div class="flex justify-end">
-                    <Button type="submit" class="h-14 rounded-xl bg-emerald-600 px-8 text-lg font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 md:h-[74px] md:px-9 md:text-2xl" disabled={!moveReady} data-test="submit-move-money">Save</Button>
+                    <Button type="submit" class="h-14 rounded-xl bg-primary px-8 text-lg font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50 md:h-[74px] md:px-9 md:text-2xl" disabled={!moveReady} data-test="submit-move-money">Save</Button>
                 </div>
             </div>
         </form>
@@ -770,7 +770,7 @@
             <button
                 id={`move-${fieldKey}-picker`}
                 type="button"
-                class="flex h-[74px] w-full items-center gap-4 rounded-[16px] border border-neutral-300 bg-background px-5 text-left shadow-none hover:bg-muted/30 md:px-6"
+                class="flex h-[74px] w-full items-center gap-4 rounded-[16px] border border-input bg-background px-5 text-left shadow-none hover:bg-muted/30 md:px-6"
                 aria-haspopup="listbox"
                 aria-expanded={movePicker === field}
                 aria-controls={`move-${fieldKey}-options`}
@@ -845,7 +845,7 @@
             <p class="text-xs text-muted-foreground">Opening balance carries into the starting month. Rollover can carry a positive or negative available balance into later months.</p>
             <DialogFooter>
                 <Button type="button" variant="ghost" onclick={() => (categoryOpen = false)}>Cancel</Button>
-                <Button type="submit" class="bg-emerald-600 text-white hover:bg-emerald-700" disabled={groupsForSelect.length === 0} data-test="submit-create-category">Create category</Button>
+                <Button type="submit" class="bg-primary text-primary-foreground hover:bg-primary/90" disabled={groupsForSelect.length === 0} data-test="submit-create-category">Create category</Button>
             </DialogFooter>
         </form>
     </DialogContent>
@@ -868,7 +868,7 @@
             </div>
             <DialogFooter>
                 <Button type="button" variant="ghost" onclick={() => (groupOpen = false)}>Cancel</Button>
-                <Button type="submit" class="bg-emerald-600 text-white hover:bg-emerald-700" data-test="submit-create-group">Create group</Button>
+                <Button type="submit" class="bg-primary text-primary-foreground hover:bg-primary/90" data-test="submit-create-group">Create group</Button>
             </DialogFooter>
         </form>
     </DialogContent>

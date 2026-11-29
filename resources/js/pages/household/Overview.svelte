@@ -576,7 +576,7 @@
                                                             <span class="truncate">{transaction.category} · {transaction.account} · {transaction.date}</span>
                                                         </span>
                                                     </span>
-                                                    <span class="shrink-0 text-sm font-medium tabular-nums {transaction.is_income ? 'text-emerald-700' : ''}">
+                                                    <span class="shrink-0 text-sm font-medium tabular-nums {transaction.is_income ? 'text-emerald-700 dark:text-emerald-400' : ''}">
                                                         {transaction.amount}
                                                     </span>
                                                 </Link>

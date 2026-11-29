@@ -41,7 +41,7 @@
                 </div>
                 <div class="flex shrink-0 items-center gap-2">
                     <Button type="button" variant="outline" size="sm" onclick={planToolbar.onAddGroup}>Add group</Button>
-                    <Button type="button" size="sm" class="bg-emerald-600 text-white hover:bg-emerald-700" onclick={planToolbar.onAddCategory}>Add category</Button>
+                    <Button type="button" size="sm" class="bg-primary text-primary-foreground hover:bg-primary/90" onclick={planToolbar.onAddCategory}>Add category</Button>
                 </div>
             </div>
             {#if breadcrumbs.length > 0}

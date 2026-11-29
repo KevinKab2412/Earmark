@@ -235,7 +235,7 @@
 <AppHead title="Rules" />
 
 <div class="flex flex-col gap-4 px-6 py-5">
-    <div class="flex items-center justify-between">
+    <div class="flex flex-wrap items-center justify-between gap-4">
         <Heading
             title="Payee rules"
             description="Rules apply in order. Every action is shown; disabling a rule stops future application without rewriting history. Rules never split or delete."

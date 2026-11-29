@@ -65,7 +65,7 @@
 <AppHead title="Holdings" />
 
 <div class="flex flex-col gap-4 px-6 py-5">
-    <div class="flex items-center justify-between">
+    <div class="flex flex-wrap items-center justify-between gap-4">
         <Heading title="Investments" description="Manually maintained holdings — no brokerage connection or trading." />
         <Button type="button" data-test="open-create-holding" onclick={() => (showForm = true)}>Add holding</Button>
     </div>

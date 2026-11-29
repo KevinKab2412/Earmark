@@ -470,7 +470,7 @@
                     <span>{row.date} · {row.payee}</span>
                     <span class="flex items-center gap-3">
                         <span class="font-mono">{row.amountFormatted}</span>
-                        <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">
+                        <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
                             Promoted
                         </span>
                     </span>
@@ -482,36 +482,36 @@
                 >
                     <div class="flex flex-wrap items-center gap-2">
                         {#if row.status === 'rejected'}
-                            <span class="rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-800">
+                            <span class="rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-800 dark:bg-red-950/50 dark:text-red-300">
                                 Rejected
                             </span>
                         {:else}
-                            <span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+                            <span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                                 Pending
                             </span>
                         {/if}
                         {#if row.isPossibleDuplicate}
-                            <span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+                            <span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900 dark:bg-amber-950/50 dark:text-amber-300">
                                 Possible duplicate
                             </span>
                         {/if}
                     </div>
 
                     {#if row.isPossibleDuplicate}
-                        <p class="rounded-md bg-amber-100 px-3 py-2 text-xs text-amber-900">
+                        <p class="rounded-md bg-amber-100 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/50 dark:text-amber-300">
                             Possible duplicate: {row.duplicateReason}
                         </p>
                     {/if}
 
                     {#if row.transferMatchId}
                         <div
-                            class="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3"
+                            class="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-900/70 dark:bg-emerald-950/30"
                             data-test="confirmed-transfer-match"
                         >
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <div>
-                                    <p class="text-sm font-medium text-emerald-900">Transfer match selected</p>
-                                    <p class="text-xs text-emerald-800">
+                                    <p class="text-sm font-medium text-emerald-900 dark:text-emerald-300">Transfer match selected</p>
+                                    <p class="text-xs text-emerald-800 dark:text-emerald-400">
                                         Save to confirm the pair. Removing the match leaves both transactions unpaired.
                                     </p>
                                 </div>
@@ -577,7 +577,7 @@
                         </div>
                         <span
                             class="shrink-0 font-mono {Number(row.amount) > 0
-                                ? 'text-emerald-600'
+                                ? 'text-emerald-600 dark:text-emerald-400'
                                 : ''}"
                         >
                             {formatCents(Number(row.amount))}
@@ -657,7 +657,7 @@
                                 <span
                                     class={splitSum(row) === Number(row.amount)
                                         ? 'text-muted-foreground'
-                                        : 'text-red-600'}
+                                        : 'text-red-600 dark:text-red-400'}
                                 >
                                     Allocated {formatCents(splitSum(row))} of {row.amountFormatted}
                                 </span>

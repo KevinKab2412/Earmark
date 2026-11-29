@@ -141,7 +141,7 @@
 <AppHead title="Accounts" />
 
 <div class="flex flex-col gap-4 px-6 py-5">
-    <div class="flex items-center justify-between">
+    <div class="flex flex-wrap items-center justify-between gap-4">
         <Heading title="Accounts" />
         <div class="flex gap-2">
             <Button

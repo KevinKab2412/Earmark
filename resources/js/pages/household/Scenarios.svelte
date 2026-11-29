@@ -74,7 +74,7 @@
 <AppHead title="Forecasting" />
 
 <div class="flex flex-col gap-4 px-6 py-5">
-    <div class="flex items-center justify-between">
+    <div class="flex flex-wrap items-center justify-between gap-4">
         <Heading title="Forecasting" description="Scenarios are saved, reproducible projections. Each records the assumptions it used, so results are auditable and never rewritten by later catalogue changes." />
         <Button type="button" data-test="open-create-scenario" onclick={() => (showForm = true)}>Add scenario</Button>
     </div>
