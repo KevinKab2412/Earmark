@@ -201,6 +201,8 @@ test('overview shows income and expense budget progress with savings and debt go
             ->where('cards.budget.groups.1.activity', '$80.00')
             ->where('cards.budget.groups.1.remaining', '$1,220.00')
             ->has('cards.goals.items', 2)
+            ->where('cards.goals.items.0.name', 'Emergency fund')
+            ->where('cards.goals.items.1.name', 'Pay off card')
             ->where('cards.goals.items.0.current', '$1,000.00')
             ->where('cards.goals.items.0.target', '$2,500.00')
             ->where('cards.goals.items.0.progress', 40)

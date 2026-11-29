@@ -8,6 +8,7 @@ use App\Concerns\ResolvesHousehold;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Household\StoreTransferRequest;
 use App\Http\Requests\Household\UpdateTransferRequest;
+use App\Models\Goal;
 use App\Models\Transaction;
 use App\Support\Money;
 use Illuminate\Http\RedirectResponse;
@@ -32,7 +33,8 @@ class TransferController extends Controller
             ->get();
 
         $siblings = Transaction::query()
-            ->with('account')
+            ->with(['account', 'goal:id,name,linked_account_id'])
+            ->where('household_id', $household->id)
             ->whereIn('transfer_pair_id', $outflows->pluck('transfer_pair_id'))
             ->where('amount', '>', 0)
             ->get()
@@ -53,11 +55,28 @@ class TransferController extends Controller
                 'category_id' => $out->category_id,
                 'category' => $out->category?->name,
                 'memo' => $out->memo,
+                'goal_id' => $in?->goal_id,
+                'goal' => $in?->goal?->name,
             ];
         });
 
+        $linkedGoalIds = $siblings->pluck('goal_id')->filter()->unique();
+
         return Inertia::render('household/Transfers', [
             'transfers' => $transfers,
+            'savingsGoals' => Goal::query()
+                ->where('household_id', $household->id)
+                ->where('type', 'save_up')
+                ->where(fn ($query) => $query->where('status', 'active')->orWhereIn('id', $linkedGoalIds))
+                ->with('account:id,name')
+                ->orderBy('name')
+                ->get(['id', 'name', 'linked_account_id', 'status'])
+                ->map(fn (Goal $goal): array => [
+                    'id' => $goal->id,
+                    'name' => $goal->name,
+                    'linked_account_id' => $goal->linked_account_id,
+                    'status' => $goal->status,
+                ]),
             'accounts' => $household->accounts()->where('archived', false)->orderBy('name')->get(['id', 'name']),
             'categories' => $household->categories()
                 ->where('archived', false)

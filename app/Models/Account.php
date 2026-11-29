@@ -36,6 +36,11 @@ class Account extends Model
         'other' => 'Other',
     ];
 
+    public const SAVINGS_GOAL_TYPES = [
+        'chequing', 'savings', 'cash', 'tfsa', 'rrsp', 'fhsa', 'resp',
+        'taxable_investment', 'investment',
+    ];
+
     protected $fillable = [
         'household_id',
         'owner_user_id',

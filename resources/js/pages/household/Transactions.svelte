@@ -47,6 +47,8 @@
         category_id: string | null;
         category: string | null;
         category_type: string | null;
+        goal_id: string | null;
+        goal: string | null;
         amount: number;
         amount_formatted: string;
         memo: string | null;
@@ -81,11 +83,14 @@
         reviewed: boolean | null;
     };
 
+    type SavingsGoal = { id: string; name: string; linked_account_id: string | null; status: string };
+
     let {
         transactions,
         filters,
         accounts,
         categories,
+        savingsGoals,
         categoryGroups,
         sources,
         activities,
@@ -96,6 +101,7 @@
         filters: Filters;
         accounts: Option[];
         categories: (Option & { direction: 'income' | 'expense' | 'transfer'; category_group_id: string })[];
+        savingsGoals: SavingsGoal[];
         categoryGroups: (Option & { direction: 'income' | 'expense' | 'transfer' })[];
         sources: string[];
         activities: { id: string; action: string; description: string; user: string | null; at: string | null }[];
@@ -190,6 +196,7 @@
         memo: string;
         cleared: boolean;
         reviewed: boolean;
+        goal_id: string;
     };
 
     let editForm = $state<EditForm>({
@@ -201,8 +208,22 @@
         memo: '',
         cleared: false,
         reviewed: false,
+        goal_id: '',
     });
     let editErrors = $state<Record<string, string>>({});
+
+    type SplitAllocation = { category_id: string; amount: number };
+    let splitMode = $state(false);
+    let splitRows = $state<SplitAllocation[]>([]);
+    let splitAmount = $state(0);
+
+    const canLinkGoal = $derived(
+        !splitMode && Number(editForm.amount) > 0 &&
+            categories.find((category) => category.id === editForm.category_id)?.direction === 'transfer',
+    );
+    const eligibleSavingsGoals = $derived(
+        savingsGoals.filter((goal) => goal.linked_account_id === null || goal.linked_account_id === editForm.account_id),
+    );
 
     function startEdit(row: Row): void {
         editingId = row.id;
@@ -219,6 +240,7 @@
             memo: row.memo ?? '',
             cleared: row.cleared,
             reviewed: row.reviewed,
+            goal_id: row.goal_id ?? '',
         };
     }
 
@@ -285,6 +307,9 @@
                 memo: editForm.memo || null,
                 cleared: editForm.cleared,
                 reviewed: editForm.reviewed,
+                goal_id: canLinkGoal && eligibleSavingsGoals.some((goal) => goal.id === editForm.goal_id)
+                    ? editForm.goal_id || null
+                    : null,
             },
             {
                 preserveScroll: true,
@@ -306,11 +331,6 @@
     }
 
     // Split editing for the row currently open in the edit panel.
-    type SplitAllocation = { category_id: string; amount: number };
-    let splitMode = $state(false);
-    let splitRows = $state<SplitAllocation[]>([]);
-    let splitAmount = $state(0);
-
     function beginSplit(): void {
         splitMode = true;
         if (splitRows.length === 0) {
@@ -506,6 +526,9 @@
                                     name={transaction.category}
                                     type={transaction.category_type}
                                 />
+                                {#if transaction.goal}
+                                    <span class="ml-2 text-xs text-muted-foreground">Goal: {transaction.goal}</span>
+                                {/if}
                             </td>
                             <td
                                 class="px-4 py-3 text-right font-mono {transaction.amount > 0
@@ -646,6 +669,18 @@
                     {/each}
                 </select>
             </div>
+            {#if canLinkGoal}
+                <div class="grid gap-2">
+                    <Label for="edit-goal">Counts toward savings goal</Label>
+                    <select id="edit-goal" class={selectClass} bind:value={editForm.goal_id}>
+                        <option value="">None</option>
+                        {#each eligibleSavingsGoals as goal (goal.id)}
+                            <option value={goal.id}>{goal.name}{goal.status !== 'active' ? ` (${goal.status})` : ''}</option>
+                        {/each}
+                    </select>
+                    <InputError message={editErrors.goal_id} />
+                </div>
+            {/if}
             <div class="grid gap-2">
                 <Label for="edit-amount">Amount (cents, negative for spend)</Label>
                 <Input id="edit-amount" type="number" step="1" bind:value={editForm.amount} />

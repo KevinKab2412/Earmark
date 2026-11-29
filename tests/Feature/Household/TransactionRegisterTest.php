@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Account;
+use App\Models\Goal;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Support\Str;
@@ -112,6 +113,49 @@ test('a transaction can be edited and the change is recorded', function () {
         'user_id' => $user->id,
         'action' => 'updated',
     ]);
+});
+
+test('a positive transfer transaction can be linked to a savings goal', function () {
+    $user = User::factory()->create();
+    $household = $user->household();
+    $goal = Goal::factory()->create([
+        'household_id' => $household->id,
+        'type' => 'save_up',
+        'linked_category_id' => $household->categories()->where('name', 'Emergency Fund')->value('id'),
+        'created_by_user_id' => $user->id,
+    ]);
+    $transferCategory = $household->categories()->where('name', 'Transfer')->value('id');
+    $transaction = ledgerTransaction($user, [
+        'category_id' => $transferCategory,
+        'amount' => 25000,
+    ]);
+
+    $this->actingAs($user)->from(route('household.transactions.index'))->patch(route('household.transactions.update', $transaction), [
+        'date' => now()->toDateString(),
+        'account_id' => $transaction->account_id,
+        'payee' => $transaction->payee,
+        'category_id' => $transferCategory,
+        'amount' => 25000,
+        'memo' => null,
+        'cleared' => false,
+        'reviewed' => false,
+        'goal_id' => $goal->id,
+    ])->assertRedirect(route('household.transactions.index'))->assertSessionHasNoErrors();
+
+    expect($transaction->refresh()->goal_id)->toBe($goal->id);
+
+    $this->actingAs($user)->from(route('household.transactions.index'))
+        ->patch(route('household.transactions.update', $transaction), [
+            'date' => now()->toDateString(),
+            'account_id' => $transaction->account_id,
+            'payee' => $transaction->payee,
+            'category_id' => $transferCategory,
+            'amount' => -25000,
+            'cleared' => false,
+            'reviewed' => false,
+            'goal_id' => $goal->id,
+        ])
+        ->assertSessionHasErrors('goal_id');
 });
 
 test('editing a transfer is forbidden', function () {

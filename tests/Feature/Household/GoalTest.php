@@ -38,6 +38,70 @@ test('a save-up goal reads progress from its linked category balance', function 
         ->and($progress['percent'])->toBe(25);
 });
 
+test('a save-up goal follows the live balance of its linked savings account', function () {
+    $user = User::factory()->create();
+    $household = $user->household();
+    $account = Account::factory()->create([
+        'household_id' => $household->id,
+        'type' => 'savings',
+        'starting_balance' => 40000,
+    ]);
+    $goal = Goal::factory()->create([
+        'household_id' => $household->id,
+        'type' => 'save_up',
+        'target_amount' => 100000,
+        'linked_account_id' => $account->id,
+        'linked_category_id' => null,
+    ]);
+    Transaction::factory()->create([
+        'household_id' => $household->id,
+        'account_id' => $account->id,
+        'category_id' => $household->categories()->where('name', 'Transfer')->value('id'),
+        'amount' => 25000,
+        'date' => now()->toDateString(),
+        'goal_id' => $goal->id,
+        'created_by_user_id' => $user->id,
+    ]);
+
+    expect(app(GoalService::class)->currentAmount($goal))->toBe(65000);
+});
+
+test('a category savings goal counts only positive linked transfer inflows', function () {
+    $user = User::factory()->create();
+    $household = $user->household();
+    $category = $household->categories()->where('name', 'Emergency Fund')->firstOrFail();
+    $category->budgetPlans()->whereDate('effective_month', now()->startOfMonth()->toDateString())->update(['planned_amount' => 5000]);
+    $goal = Goal::factory()->create([
+        'household_id' => $household->id,
+        'type' => 'save_up',
+        'linked_category_id' => $category->id,
+    ]);
+    $from = Account::factory()->create(['household_id' => $household->id]);
+    $to = Account::factory()->create(['household_id' => $household->id]);
+
+    $this->actingAs($user)->post(route('household.transfers.store'), [
+        'date' => now()->toDateString(),
+        'from_account_id' => $from->id,
+        'to_account_id' => $to->id,
+        'category_id' => $household->categories()->where('name', 'Transfer')->value('id'),
+        'amount' => 25000,
+        'goal_id' => $goal->id,
+    ])->assertRedirect(route('household.transfers.index'))->assertSessionHasNoErrors();
+
+    $inflow = Transaction::query()->where('account_id', $to->id)->where('amount', 25000)->sole();
+    $outflow = Transaction::query()->where('account_id', $from->id)->where('amount', -25000)->sole();
+
+    expect($inflow->goal_id)->toBe($goal->id)
+        ->and($outflow->goal_id)->toBeNull()
+        ->and(app(GoalService::class)->currentAmount($goal))->toBe(30000);
+
+    $this->actingAs($user)->get(route('household.transfers.index'))
+        ->assertInertia(fn ($page) => $page
+            ->where('transfers.0.goal_id', $goal->id)
+            ->where('transfers.0.goal', $goal->name)
+        );
+});
+
 test('a debt goal reads principal from its linked credit-card balance', function () {
     $user = User::factory()->create();
     $household = $user->household();
@@ -136,6 +200,43 @@ test('a goal can be created and the index renders progress', function () {
             ->has('goals', 1)
             ->where('goals.0.progress.current', '$50.00')
         );
+});
+
+test('a savings goal can be created from an account balance', function () {
+    $user = User::factory()->create();
+    $account = Account::factory()->create([
+        'household_id' => $user->household()->id,
+        'name' => 'Wealthsimple TFSA',
+        'type' => 'savings',
+        'starting_balance' => 123456,
+    ]);
+
+    $this->actingAs($user)->post(route('household.goals.store'), [
+        'name' => 'TFSA savings',
+        'type' => 'save_up',
+        'target_amount' => 200000,
+        'linked_account_id' => $account->id,
+        'linked_category_id' => null,
+    ])->assertRedirect(route('household.goals.index'))->assertSessionHasNoErrors();
+
+    $goal = Goal::query()->where('name', 'TFSA savings')->sole();
+
+    expect($goal->linked_account_id)->toBe($account->id)
+        ->and($goal->linked_category_id)->toBeNull();
+
+    $this->actingAs($user)->get(route('household.goals.index'))
+        ->assertInertia(fn ($page) => $page
+            ->where('goals.0.linked_to', 'Wealthsimple TFSA')
+            ->where('goals.0.progress.current', '$1,234.56')
+            ->has('savingsAccounts', fn ($accounts) => $accounts->where('0.name', 'Wealthsimple TFSA'))
+        );
+
+    $this->actingAs($user)->from(route('household.goals.index'))->post(route('household.goals.store'), [
+        'name' => 'Duplicate account savings',
+        'type' => 'save_up',
+        'target_amount' => 200000,
+        'linked_account_id' => $account->id,
+    ])->assertSessionHasErrors('linked_account_id');
 });
 
 test('goals can be reordered for payoff sequence', function () {
@@ -244,6 +345,34 @@ test('the database rejects a second active savings goal on the same category', f
     ]))->toThrow(QueryException::class);
 
     expect(Goal::query()->where('linked_category_id', $category->id)->count())->toBe(1);
+});
+
+test('the database rejects a second active savings goal on the same account', function () {
+    $user = User::factory()->create();
+    $household = $user->household();
+    $account = Account::factory()->create(['household_id' => $household->id, 'type' => 'savings']);
+
+    Goal::factory()->create([
+        'household_id' => $household->id,
+        'type' => 'save_up',
+        'status' => 'active',
+        'linked_account_id' => $account->id,
+        'linked_category_id' => null,
+        'created_by_user_id' => $user->id,
+    ]);
+
+    expect(fn () => Goal::query()->create([
+        'household_id' => $household->id,
+        'name' => 'Duplicate account goal',
+        'type' => 'save_up',
+        'status' => 'active',
+        'target_amount' => 100,
+        'linked_account_id' => $account->id,
+        'linked_category_id' => null,
+        'created_by_user_id' => $user->id,
+    ]))->toThrow(QueryException::class);
+
+    expect(Goal::query()->where('linked_account_id', $account->id)->count())->toBe(1);
 });
 
 test('a savings goal needs a positive target amount', function () {

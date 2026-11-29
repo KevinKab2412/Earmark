@@ -44,6 +44,40 @@ test('plan rows expose planned activity available and rollover by category', fun
         );
 });
 
+test('income remaining subtracts actual income from the planned amount', function () {
+    $user = User::factory()->create();
+    $household = $user->household();
+    $incomeGroup = $household->categoryGroups()->where('direction', 'income')->firstOrFail();
+    $income = Category::factory()->create([
+        'household_id' => $household->id,
+        'category_group_id' => $incomeGroup->id,
+        'name' => 'Business Income Test',
+        'starting_month' => now()->startOfMonth()->toDateString(),
+    ]);
+    $income->budgetPlans()->create([
+        'effective_month' => now()->startOfMonth()->toDateString(),
+        'planned_amount' => 745000,
+    ]);
+    Transaction::factory()->create([
+        'household_id' => $household->id,
+        'account_id' => Account::factory()->create(['household_id' => $household->id])->id,
+        'category_id' => $income->id,
+        'amount' => 744976,
+        'date' => now()->toDateString(),
+        'created_by_user_id' => $user->id,
+    ]);
+
+    $this->actingAs($user)->get(route('household.plan.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('categories', fn ($categories): bool => collect($categories)->contains(
+                fn (array $row): bool => $row['name'] === 'Business Income Test'
+                    && $row['planned_cents'] === 745000
+                    && $row['activity_cents'] === 744976
+                    && $row['available_cents'] === 24,
+            ))
+        );
+});
+
 test('a budget change can be limited to one month or applied to every future month', function () {
     $user = User::factory()->create();
     $category = $user->household()->categories()->where('name', 'Groceries')->firstOrFail();

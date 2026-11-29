@@ -43,12 +43,14 @@
         linked_position_id: string | null;
         payment_category_id: string | null;
         linked_to: string | null;
+        linked_owner: string | null;
         payment_category: string | null;
         payment_category_direction?: 'expense' | 'transfer' | null;
         apr_bps: number | null;
         required_payment: number | null;
         principal: number | null;
         progress?: { current: string; remaining: string; percent: number };
+        linked_transfers: { id: string; date: string; payee: string; account: string | null; amount: string }[];
         principal_formatted?: string;
         apr?: string | null;
         required_payment_formatted?: string | null;
@@ -59,6 +61,7 @@
         goals,
         types,
         accounts,
+        savingsAccounts,
         categories,
         paymentCategories,
         positions,
@@ -67,6 +70,7 @@
         goals: Goal[];
         types: GoalType[];
         accounts: Option[];
+        savingsAccounts: Option[];
         categories: Option[];
         paymentCategories: PaymentCategory[];
         positions: Option[];
@@ -80,6 +84,7 @@
     let showForm = $state(false);
     let editingGoal = $state<Goal | null>(null);
     let formType = $state<GoalType>('save_up');
+    let savingsSource = $state<'category' | 'account'>('category');
     let debtSource = $state<'position' | 'account'>('position');
     let selectedCategoryId = $state('');
     let selectedAccountId = $state('');
@@ -134,6 +139,7 @@
     function startCreatingGoal(): void {
         editingGoal = null;
         formType = 'save_up';
+        savingsSource = 'category';
         debtSource = 'position';
         selectedCategoryId = '';
         selectedAccountId = '';
@@ -145,6 +151,7 @@
     function startEditingGoal(goal: Goal): void {
         editingGoal = goal;
         formType = goal.type;
+        savingsSource = goal.linked_account_id ? 'account' : 'category';
         debtSource = goal.linked_account_id ? 'account' : 'position';
         selectedCategoryId = goal.linked_category_id ?? '';
         selectedAccountId = goal.linked_account_id ?? '';
@@ -207,7 +214,7 @@
     <div class="flex flex-wrap items-center justify-between gap-3">
         <Heading
             title="Goals"
-            description="Savings goals follow a category balance. Debt goals follow a liability balance and can point to a payment category."
+            description="Savings goals can follow a budget category or an account balance. Debt goals follow a liability balance and can point to a payment category."
         />
         <Button type="button" data-test="open-create-goal" onclick={startCreatingGoal}>Add goal</Button>
     </div>
@@ -230,7 +237,7 @@
     </div>
 
     {#if goals.length === 0 && statusFilter === 'active'}
-        <ActionableEmptyState title="No goals yet" description="Link a category or debt balance and set a target.">
+        <ActionableEmptyState title="No goals yet" description="Link a savings account, category, or debt balance and set a target.">
             {#snippet action()}
                 <Button type="button" onclick={startCreatingGoal}>Add goal</Button>
             {/snippet}
@@ -250,6 +257,7 @@
                             <p class="text-xs text-muted-foreground">
                                 {goal.type === 'save_up' ? 'Save up' : 'Pay down'}
                                 {#if goal.linked_to}· linked to {goal.linked_to}{/if}
+                                {#if goal.linked_owner}· {goal.linked_owner}{/if}
                                 {#if goal.target_date}· by {goal.target_date}{/if}
                                 {#if goal.status === 'achieved'}· Achieved{/if}
                             </p>
@@ -278,6 +286,19 @@
                                 {goal.progress.current} of {goal.target_amount_formatted}
                                 ({goal.progress.percent}%) · {goal.progress.remaining} to go
                             </p>
+                            {#if goal.linked_transfers.length > 0}
+                                <div class="mt-3 border-t pt-3">
+                                    <p class="text-xs font-medium text-muted-foreground">Transfers linked to this goal</p>
+                                    <ul class="mt-1 flex flex-col gap-1 text-sm">
+                                        {#each goal.linked_transfers as transfer (transfer.id)}
+                                            <li class="flex flex-wrap justify-between gap-x-4 gap-y-1">
+                                                <span>{transfer.date} · {transfer.payee}{#if transfer.account} · {transfer.account}{/if}</span>
+                                                <span class="font-mono">{transfer.amount}</span>
+                                            </li>
+                                        {/each}
+                                    </ul>
+                                </div>
+                            {/if}
                         </div>
                     {:else if goal.type === 'pay_down'}
                         <div class="mt-3 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -306,7 +327,7 @@
         <div class="mb-5 flex flex-col gap-2">
             <DialogTitle>{editingGoal ? 'Edit goal' : 'Add goal'}</DialogTitle>
             <DialogDescription>
-                Savings progress follows the linked expense category. Debt progress follows one liability balance.
+                Account-linked savings goals use the account’s full balance. Category-linked goals also count transfers you link to them.
             </DialogDescription>
         </div>
 
@@ -336,7 +357,6 @@
                 </div>
 
                 {#if formType === 'save_up'}
-                    <input type="hidden" name="linked_account_id" value="" />
                     <input type="hidden" name="linked_position_id" value="" />
                     <input type="hidden" name="payment_category_id" value="" />
                     <div class="grid gap-2">
@@ -349,19 +369,41 @@
                         <Input id="goal-date" name="target_date" type="date" value={editingGoal?.target_date ?? ''} />
                     </div>
                     <div class="grid gap-2">
-                        <Label for="goal-category">Savings category</Label>
-                        <select id="goal-category" name="linked_category_id" class={selectClass} bind:value={selectedCategoryId} required>
-                            <option value="">Choose a category</option>
-                            {#each categoryGroups as group (group.name)}
-                                <optgroup label={group.name}>
-                                    {#each group.options as category (category.id)}
-                                        <option value={category.id}>{category.name}{category.archived ? ' (archived)' : ''}</option>
-                                    {/each}
-                                </optgroup>
-                            {/each}
+                        <Label for="goal-savings-source">Track progress from</Label>
+                        <select id="goal-savings-source" class={selectClass} bind:value={savingsSource}>
+                            <option value="category">Budget category</option>
+                            <option value="account">Account balance</option>
                         </select>
-                        <InputError message={errors.linked_category_id} />
                     </div>
+                    {#if savingsSource === 'category'}
+                        <input type="hidden" name="linked_account_id" value="" />
+                        <div class="grid gap-2">
+                            <Label for="goal-category">Savings category</Label>
+                            <select id="goal-category" name="linked_category_id" class={selectClass} bind:value={selectedCategoryId} required>
+                                <option value="">Choose a category</option>
+                                {#each categoryGroups as group (group.name)}
+                                    <optgroup label={group.name}>
+                                        {#each group.options as category (category.id)}
+                                            <option value={category.id}>{category.name}{category.archived ? ' (archived)' : ''}</option>
+                                        {/each}
+                                    </optgroup>
+                                {/each}
+                            </select>
+                            <InputError message={errors.linked_category_id} />
+                        </div>
+                    {:else}
+                        <input type="hidden" name="linked_category_id" value="" />
+                        <div class="grid gap-2">
+                            <Label for="goal-savings-account">Savings account</Label>
+                            <select id="goal-savings-account" name="linked_account_id" class={selectClass} bind:value={selectedAccountId} required>
+                                <option value="">Choose an account</option>
+                                {#each savingsAccounts as account (account.id)}
+                                    <option value={account.id}>{account.name}{account.archived ? ' (archived)' : ''}</option>
+                                {/each}
+                            </select>
+                            <InputError message={errors.linked_account_id} />
+                        </div>
+                    {/if}
                 {:else}
                     <input type="hidden" name="linked_category_id" value="" />
                     <input type="hidden" name="target_amount" value="0" />

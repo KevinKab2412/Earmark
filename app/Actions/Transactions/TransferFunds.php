@@ -15,7 +15,7 @@ class TransferFunds
     use AsAction;
 
     /**
-     * @param  array{date: string, from_account_id: string, to_account_id: string, category_id: string, amount: int, memo: ?string}  $data
+     * @param  array{date: string, from_account_id: string, to_account_id: string, category_id: string, amount: int, memo: ?string, goal_id?: ?string}  $data
      * @return array{0: Transaction, 1: Transaction}
      */
     public function handle(array $data, User $user, Household $household): array
@@ -44,6 +44,7 @@ class TransferFunds
                 'is_split' => false,
                 'source' => 'manual',
                 'transfer_pair_id' => $pairId,
+                'goal_id' => null,
                 'created_by_user_id' => $user->id,
             ]);
 
@@ -58,6 +59,7 @@ class TransferFunds
                 'is_split' => false,
                 'source' => 'manual',
                 'transfer_pair_id' => $pairId,
+                'goal_id' => $data['goal_id'] ?? null,
                 'created_by_user_id' => $user->id,
             ]);
 

@@ -35,34 +35,49 @@
         category_id: string | null;
         category: string | null;
         memo: string | null;
+        goal_id: string | null;
+        goal: string | null;
     };
+
+    type SavingsGoal = { id: string; name: string; linked_account_id: string | null; status: string };
 
     let {
         transfers,
         accounts,
         categories,
+        savingsGoals,
         defaults,
     }: {
         transfers: Transfer[];
         accounts: { id: string; name: string }[];
         categories: { id: string; name: string }[];
+        savingsGoals: SavingsGoal[];
         defaults: { date: string; transfer_category_id: string | null };
     } = $props();
 
     let showForm = $state(false);
     let editingId = $state<string | null>(null);
+    let newTransferDestinationId = $state('');
     let editErrors = $state<Record<string, string>>({});
     let editForm = $state({
         date: '',
         from_account_id: '',
         to_account_id: '',
         category_id: '',
+        goal_id: '',
         amount: 0,
         memo: '',
     });
 
     const selectClass =
         'flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm';
+
+    function goalsForDestination(destinationAccountId: string, selectedGoalId = ''): SavingsGoal[] {
+        return savingsGoals.filter((goal) =>
+            (goal.status === 'active' || goal.id === selectedGoalId) &&
+            (goal.linked_account_id === null || goal.linked_account_id === destinationAccountId),
+        );
+    }
 
     function startEdit(transfer: Transfer): void {
         editingId = transfer.id;
@@ -72,9 +87,20 @@
             from_account_id: transfer.from_account_id ?? '',
             to_account_id: transfer.to_account_id ?? '',
             category_id: transfer.category_id ?? defaults.transfer_category_id ?? '',
+            goal_id: transfer.goal_id ?? '',
             amount: transfer.amount,
             memo: transfer.memo ?? '',
         };
+    }
+
+    function changeEditDestination(destinationAccountId: string): void {
+        editForm.to_account_id = destinationAccountId;
+
+        const selectedGoal = savingsGoals.find((goal) => goal.id === editForm.goal_id);
+
+        if (selectedGoal?.linked_account_id && selectedGoal.linked_account_id !== destinationAccountId) {
+            editForm.goal_id = '';
+        }
     }
 
     function saveEdit(): void {
@@ -89,6 +115,7 @@
                 from_account_id: editForm.from_account_id,
                 to_account_id: editForm.to_account_id,
                 category_id: editForm.category_id,
+                goal_id: editForm.goal_id || null,
                 amount: Number(editForm.amount),
                 memo: editForm.memo || null,
             },
@@ -152,7 +179,12 @@
                             <td class="px-4 py-3">{transfer.date}</td>
                             <td class="px-4 py-3">{transfer.from}</td>
                             <td class="px-4 py-3">{transfer.to}</td>
-                            <td class="px-4 py-3">{transfer.category ?? 'Transfer'}</td>
+                            <td class="px-4 py-3">
+                                {transfer.category ?? 'Transfer'}
+                                {#if transfer.goal}
+                                    <span class="block text-xs text-muted-foreground">Goal: {transfer.goal}</span>
+                                {/if}
+                            </td>
                             <td class="px-4 py-3 text-right font-mono">
                                 {transfer.amount_formatted}
                             </td>
@@ -214,7 +246,7 @@
             </div>
             <div class="grid gap-2">
                 <Label for="edit-to">To account</Label>
-                <select id="edit-to" class={selectClass} bind:value={editForm.to_account_id}>
+                <select id="edit-to" class={selectClass} value={editForm.to_account_id} onchange={(event) => changeEditDestination(event.currentTarget.value)}>
                     {#each accounts as account (account.id)}
                         <option value={account.id}>{account.name}</option>
                     {/each}
@@ -229,6 +261,17 @@
                     {/each}
                 </select>
                 <InputError message={editErrors.category_id} />
+            </div>
+            <div class="grid gap-2">
+                <Label for="edit-goal">Counts toward savings goal</Label>
+                <select id="edit-goal" class={selectClass} bind:value={editForm.goal_id}>
+                    <option value="">None</option>
+                    {#each goalsForDestination(editForm.to_account_id, editForm.goal_id) as goal (goal.id)}
+                        <option value={goal.id}>{goal.name}{goal.status !== 'active' ? ` (${goal.status})` : ''}</option>
+                    {/each}
+                </select>
+                <InputError message={editErrors.goal_id} />
+                <p class="text-xs text-muted-foreground">Account-linked goals use the destination balance. Category-linked goals add this transfer to the category amount.</p>
             </div>
             <div class="grid gap-2">
                 <Label for="edit-amount">Amount (cents)</Label>
@@ -295,6 +338,7 @@
                         name="to_account_id"
                         required
                         class={selectClass}
+                        bind:value={newTransferDestinationId}
                     >
                         <option value="">Select destination</option>
                         {#each accounts as account (account.id)}
@@ -313,6 +357,18 @@
                         {/each}
                     </select>
                     <InputError message={errors.category_id} />
+                </div>
+
+                <div class="grid gap-2">
+                    <Label for="goal_id">Counts toward savings goal</Label>
+                    <select id="goal_id" name="goal_id" class={selectClass}>
+                        <option value="">None</option>
+                        {#each goalsForDestination(newTransferDestinationId) as goal (goal.id)}
+                            <option value={goal.id}>{goal.name}</option>
+                        {/each}
+                    </select>
+                    <InputError message={errors.goal_id} />
+                    <p class="text-xs text-muted-foreground">Account-linked goals use the destination balance. Category-linked goals add this transfer to the category amount.</p>
                 </div>
 
                 <div class="grid gap-2">

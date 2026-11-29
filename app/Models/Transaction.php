@@ -29,6 +29,7 @@ class Transaction extends Model
         'excluded_from_reports',
         'reconciled',
         'transfer_pair_id',
+        'goal_id',
         'source',
         'import_batch_id',
         'external_id',
@@ -100,6 +101,14 @@ class Transaction extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);
+    }
+
+    /**
+     * @return BelongsTo<Goal, $this>
+     */
+    public function goal(): BelongsTo
+    {
+        return $this->belongsTo(Goal::class);
     }
 
     /**

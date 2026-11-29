@@ -36,6 +36,7 @@ class SplitTransaction
 
             $transaction->is_split = true;
             $transaction->category_id = null;
+            $transaction->goal_id = null;
             $transaction->save();
 
             foreach ($splits as $split) {

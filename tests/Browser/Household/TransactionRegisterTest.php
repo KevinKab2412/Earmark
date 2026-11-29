@@ -3,6 +3,7 @@
 use App\Models\Account;
 use App\Models\Category;
 use App\Models\CategoryGroup;
+use App\Models\Goal;
 use App\Models\Transaction;
 use App\Models\User;
 
@@ -35,6 +36,35 @@ it('edits a transaction from the register', function () {
 
     $this->assertDatabaseHas('transactions', ['payee' => 'New Payee']);
     $this->assertDatabaseHas('transaction_activities', ['action' => 'updated']);
+});
+
+it('links an incoming transfer transaction to a savings goal', function () {
+    $user = actingAsOwner();
+    $household = $user->household();
+    $goal = Goal::factory()->create([
+        'household_id' => $household->id,
+        'name' => 'Emergency fund',
+        'type' => 'save_up',
+        'linked_category_id' => $household->categories()->where('name', 'Emergency Fund')->value('id'),
+        'created_by_user_id' => $user->id,
+    ]);
+    $transaction = browserTransaction($user, [
+        'category_id' => $household->categories()->where('name', 'Transfer')->value('id'),
+        'payee' => 'Savings transfer',
+        'amount' => 25000,
+    ]);
+
+    visit('/household/transactions')
+        ->click('@edit-row')
+        ->select('#edit-goal', $goal->id)
+        ->click('@save-edit')
+        ->assertSee('Goal: Emergency fund')
+        ->assertNoJavaScriptErrors();
+
+    $this->assertDatabaseHas('transactions', [
+        'id' => $transaction->id,
+        'goal_id' => $goal->id,
+    ]);
 });
 
 it('creates a category inline from the edit modal', function () {

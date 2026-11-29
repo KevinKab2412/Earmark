@@ -26,11 +26,12 @@ class UpdateTransaction
     public function handle(Transaction $transaction, array $data, User $user): Transaction
     {
         $original = $transaction->only([
-            'date', 'account_id', 'payee', 'category_id', 'amount', 'memo', 'cleared', 'reviewed',
+            'date', 'account_id', 'payee', 'category_id', 'amount', 'memo', 'cleared', 'reviewed', 'goal_id',
         ]);
 
         if ($transaction->is_split) {
             unset($data['amount'], $data['category_id']);
+            $data['goal_id'] = null;
         }
 
         $transaction->fill($data)->save();
@@ -60,6 +61,7 @@ class UpdateTransaction
             'memo' => 'memo',
             'cleared' => 'cleared',
             'reviewed' => 'reviewed',
+            'goal_id' => 'goal',
         ];
 
         $changed = [];

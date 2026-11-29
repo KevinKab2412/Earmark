@@ -18,7 +18,7 @@ class UpdateTransfer
     use AsAction;
 
     /**
-     * @param  array{date: string, from_account_id: string, to_account_id: string, category_id: string, amount: int, memo: ?string}  $data
+     * @param  array{date: string, from_account_id: string, to_account_id: string, category_id: string, amount: int, memo: ?string, goal_id?: ?string}  $data
      */
     public function handle(Transaction $outflow, array $data, User $user): void
     {
@@ -42,6 +42,7 @@ class UpdateTransfer
                 'amount' => -$data['amount'],
                 'category_id' => $data['category_id'],
                 'memo' => $data['memo'] ?? null,
+                'goal_id' => null,
             ]);
 
             $inflow->update([
@@ -50,6 +51,7 @@ class UpdateTransfer
                 'amount' => $data['amount'],
                 'category_id' => $data['category_id'],
                 'memo' => $data['memo'] ?? null,
+                'goal_id' => $data['goal_id'] ?? null,
             ]);
         });
     }

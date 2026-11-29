@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Goal extends Model
 {
@@ -20,6 +21,19 @@ class Goal extends Model
         return static::query()
             ->where('household_id', $householdId)
             ->where('linked_category_id', $categoryId)
+            ->where('type', 'save_up')
+            ->where('status', 'active')
+            ->when($exceptGoalId !== null, function ($query) use ($exceptGoalId): void {
+                $query->whereKeyNot($exceptGoalId);
+            })
+            ->exists();
+    }
+
+    public static function anotherActiveSavingsGoalExistsForAccount(string $householdId, string $accountId, ?string $exceptGoalId = null): bool
+    {
+        return static::query()
+            ->where('household_id', $householdId)
+            ->where('linked_account_id', $accountId)
             ->where('type', 'save_up')
             ->where('status', 'active')
             ->when($exceptGoalId !== null, function ($query) use ($exceptGoalId): void {
@@ -100,5 +114,13 @@ class Goal extends Model
     public function position(): BelongsTo
     {
         return $this->belongsTo(FinancialPosition::class, 'linked_position_id');
+    }
+
+    /**
+     * @return HasMany<Transaction, $this>
+     */
+    public function transactions(): HasMany
+    {
+        return $this->hasMany(Transaction::class);
     }
 }

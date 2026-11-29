@@ -2,6 +2,7 @@
 
 use App\Actions\Transactions\TransferFunds;
 use App\Models\Account;
+use App\Models\Goal;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Support\Money;
@@ -157,6 +158,34 @@ test('store creates the pair and rejects same-account transfers', function () {
             'amount' => 10000,
         ])
         ->assertSessionHasErrors(['to_account_id']);
+});
+
+test('an account-linked savings goal only accepts transfers into its linked account', function () {
+    $user = User::factory()->create();
+    $household = $user->household();
+    $from = Account::factory()->create(['household_id' => $household->id]);
+    $linked = Account::factory()->create(['household_id' => $household->id, 'type' => 'savings']);
+    $other = Account::factory()->create(['household_id' => $household->id, 'type' => 'savings']);
+    $goal = Goal::factory()->create([
+        'household_id' => $household->id,
+        'type' => 'save_up',
+        'linked_account_id' => $linked->id,
+        'linked_category_id' => null,
+        'created_by_user_id' => $user->id,
+    ]);
+
+    $this->actingAs($user)->from(route('household.transfers.index'))
+        ->post(route('household.transfers.store'), [
+            'date' => '2026-06-23',
+            'from_account_id' => $from->id,
+            'to_account_id' => $other->id,
+            'category_id' => $household->categories()->where('name', 'Transfer')->value('id'),
+            'amount' => 10000,
+            'goal_id' => $goal->id,
+        ])
+        ->assertSessionHasErrors('goal_id');
+
+    expect(Transaction::query()->whereNotNull('transfer_pair_id')->count())->toBe(0);
 });
 
 test('guests are redirected from the transfers page', function () {

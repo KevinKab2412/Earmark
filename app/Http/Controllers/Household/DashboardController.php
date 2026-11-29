@@ -70,7 +70,7 @@ class DashboardController extends Controller
         $activeGoals = Goal::query()
             ->where('household_id', $household->id)
             ->where('status', 'active')
-            ->with(['account:id,name,starting_balance', 'category:id,name', 'position:id,name'])
+            ->with(['account:id,name,starting_balance', 'category:id,name,category_group_id,kind', 'category.group:id,direction', 'position:id,name'])
             ->orderBy('sort_order')
             ->orderBy('created_at')
             ->limit(4)
@@ -86,7 +86,7 @@ class DashboardController extends Controller
                 ],
                 'goals' => [
                     'count' => Goal::query()->where('household_id', $household->id)->where('status', 'active')->count(),
-                    'items' => $this->goalItems($activeGoals, $budgetRows),
+                    'items' => $this->goalItems($activeGoals),
                 ],
                 'net_worth' => [
                     'investable' => $snapshot['investable'],
@@ -139,7 +139,7 @@ class DashboardController extends Controller
             $activityAmount = $group['direction'] === 'income'
                 ? max(0, $activity)
                 : max(0, -$activity);
-            $remaining = $group['direction'] === 'income' ? $planned - $activity : $available;
+            $remaining = $available;
 
             return [
                 ...$group,
@@ -161,17 +161,14 @@ class DashboardController extends Controller
 
     /**
      * @param  Collection<int, Goal>  $activeGoals
-     * @param  Collection<int, array{id: string, name: string, direction: string, planned_amount: int, activity: int, carryover: int, opening_balance: int, available: int, rollover_enabled: bool}>  $budgetRows
      * @return list<array{id: string, name: string, type: string, linked_to: ?string, current: string, target: string, progress: int}>
      */
-    private function goalItems(Collection $activeGoals, Collection $budgetRows): array
+    private function goalItems(Collection $activeGoals): array
     {
-        $budgetsByCategory = $budgetRows->keyBy('id');
-
-        return $activeGoals->map(function (Goal $goal) use ($budgetsByCategory): array {
+        return $activeGoals->map(function (Goal $goal): array {
             $current = $goal->type === 'pay_down'
                 ? $this->goals->principal($goal)
-                : (int) ($budgetsByCategory->get($goal->linked_category_id)['available'] ?? 0);
+                : $this->goals->currentAmount($goal);
             $target = (int) $goal->target_amount;
 
             return [

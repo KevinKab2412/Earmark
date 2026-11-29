@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Account;
+use App\Models\Goal;
 use App\Models\Transaction;
 
 it('creates a transfer between two accounts', function () {
@@ -15,18 +16,46 @@ it('creates a transfer between two accounts', function () {
     $savings = Account::factory()->create([
         'household_id' => $household->id,
         'name' => 'Savings',
+        'type' => 'savings',
+    ]);
+    $otherSavings = Account::factory()->create([
+        'household_id' => $household->id,
+        'name' => 'Other savings',
+        'type' => 'savings',
+    ]);
+    $goal = Goal::factory()->create([
+        'household_id' => $household->id,
+        'name' => 'Emergency fund',
+        'type' => 'save_up',
+        'linked_account_id' => $savings->id,
+        'linked_category_id' => null,
+        'created_by_user_id' => $user->id,
+    ]);
+    $otherGoal = Goal::factory()->create([
+        'household_id' => $household->id,
+        'name' => 'Car fund',
+        'type' => 'save_up',
+        'linked_account_id' => $otherSavings->id,
+        'linked_category_id' => null,
+        'created_by_user_id' => $user->id,
     ]);
 
-    visit('/household/transfers')
+    $page = visit('/household/transfers');
+
+    $page
         ->click('@open-create-transfer')
+        ->assertSee('Account-linked goals use the destination balance. Category-linked goals add this transfer to the category amount.')
         ->select('from_account_id', $checking->id)
         ->select('to_account_id', $savings->id)
+        ->assertScript('!Array.from(document.querySelector("#goal_id").options).some((option) => option.value === "'.$otherGoal->id.'")')
+        ->select('goal_id', $goal->id)
         ->fill('amount', '50000')
         ->fill('memo', 'Monthly savings')
         ->click('@submit-create-transfer')
         ->assertSee('Chequing')
         ->assertSee('Savings')
-        ->assertSee('$500.00');
+        ->assertSee('$500.00')
+        ->assertNoJavaScriptErrors();
 
     $this->assertDatabaseHas('transactions', [
         'household_id' => $household->id,
@@ -39,6 +68,21 @@ it('creates a transfer between two accounts', function () {
         'account_id' => $savings->id,
         'amount' => 50000,
         'memo' => 'Monthly savings',
+        'goal_id' => $goal->id,
+    ]);
+
+    $page->click('Edit')
+        ->select('#edit-to', $otherSavings->id)
+        ->assertScript('document.querySelector("#edit-goal").value === ""')
+        ->assertScript('!Array.from(document.querySelector("#edit-goal").options).some((option) => option.value === "'.$goal->id.'")')
+        ->click('@save-transfer')
+        ->assertNoJavaScriptErrors();
+
+    $this->assertDatabaseHas('transactions', [
+        'household_id' => $household->id,
+        'account_id' => $otherSavings->id,
+        'amount' => 50000,
+        'goal_id' => null,
     ]);
 });
 

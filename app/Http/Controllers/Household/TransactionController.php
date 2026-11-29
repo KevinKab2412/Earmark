@@ -15,6 +15,7 @@ use App\Http\Requests\Household\SplitTransactionRequest;
 use App\Http\Requests\Household\StoreTransactionRequest;
 use App\Http\Requests\Household\SuggestPayeeRequest;
 use App\Http\Requests\Household\UpdateTransactionRequest;
+use App\Models\Goal;
 use App\Models\Transaction;
 use App\Models\TransactionActivity;
 use App\Models\User;
@@ -56,6 +57,7 @@ class TransactionController extends Controller
         ];
 
         $transactions = $this->register->query($household, $filters)
+            ->with('goal:id,name,linked_account_id')
             ->paginate(50)
             ->withQueryString()
             ->through(fn (Transaction $transaction): array => [
@@ -75,6 +77,8 @@ class TransactionController extends Controller
                 'assignee' => $transaction->reviewAssignee?->name,
                 'source' => $transaction->source,
                 'is_split' => $transaction->is_split,
+                'goal_id' => $transaction->goal_id,
+                'goal' => $transaction->goal?->name,
             ]);
 
         $activities = TransactionActivity::query()
@@ -96,6 +100,12 @@ class TransactionController extends Controller
             'filters' => $filters,
             'accounts' => $household->accounts()->where('archived', false)->orderBy('name')->get(['id', 'name']),
             'categories' => $household->categories()->where('archived', false)->with('group:id,direction')->orderBy('name')->get(['id', 'name', 'category_group_id']),
+            'savingsGoals' => Goal::query()
+                ->where('household_id', $household->id)
+                ->where('type', 'save_up')
+                ->whereIn('status', ['active', 'achieved', 'archived'])
+                ->orderBy('name')
+                ->get(['id', 'name', 'linked_account_id', 'status']),
             'categoryGroups' => $household->categoryGroups()->where('archived', false)->orderBy('sort_order')->orderBy('name')->get(['id', 'name', 'direction']),
             'sources' => ['manual', 'imported_csv', 'imported_ofx', 'imported_qif', 'imported_pdf'],
             'activities' => $activities,

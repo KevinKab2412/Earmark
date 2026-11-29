@@ -139,12 +139,12 @@ class CategoryBudgetService
                 $rolloverIndex++;
             }
 
-            $available = $openingBalance
+            $assigned = $openingBalance
                 + $carryover
                 + $plannedAmount
                 + (int) ($monthlyMovesIn[$monthKey] ?? 0)
-                - (int) ($monthlyMovesOut[$monthKey] ?? 0)
-                + $activity;
+                - (int) ($monthlyMovesOut[$monthKey] ?? 0);
+            $available = $assigned + ($category->direction === 'income' ? -$activity : $activity);
 
             if ($cursor->equalTo($targetMonth)) {
                 $result = [

@@ -9,8 +9,9 @@ use Carbon\CarbonImmutable;
 
 /**
  * Grounds goal progress in canonical balances. A save-up goal's current amount
- * comes from a linked category balance; a debt goal's
- * remaining principal comes from a linked liability position or a stored figure.
+ * comes from a linked category balance plus attributed transfers, or a linked
+ * account balance; a debt goal's remaining principal comes from a linked
+ * liability position or a stored figure.
  * Nothing here writes to the ledger, and transfers are never treated as
  * spending (task #1254).
  */
@@ -27,7 +28,8 @@ class GoalService
         if ($goal->linked_category_id !== null && $goal->category !== null) {
             $now = CarbonImmutable::now();
 
-            return $this->budget->availableForMonth($goal->category, $now->year, $now->month);
+            return $this->budget->availableForMonth($goal->category, $now->year, $now->month)
+                + $this->linkedTransferContributions($goal);
         }
 
         if ($goal->linked_account_id !== null && $goal->account !== null) {
@@ -96,6 +98,15 @@ class GoalService
             ->sum('amount');
 
         return $goal->account->starting_balance + $movements;
+    }
+
+    private function linkedTransferContributions(Goal $goal): int
+    {
+        return (int) $goal->transactions()
+            ->where('household_id', $goal->household_id)
+            ->where('amount', '>', 0)
+            ->whereHas('category.group', fn ($query) => $query->where('direction', 'transfer'))
+            ->sum('amount');
     }
 
     /**

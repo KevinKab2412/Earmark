@@ -26,6 +26,42 @@ it('creates a save-up goal linked to a category', function () {
     ]);
 });
 
+it('creates a save-up goal linked to an account balance', function () {
+    $user = actingAsOwner(['name' => 'Kevin']);
+    $account = Account::factory()->create([
+        'household_id' => $user->household()->id,
+        'name' => 'Wealthsimple Savings',
+        'type' => 'savings',
+        'starting_balance' => 125000,
+        'owner_user_id' => $user->id,
+    ]);
+
+    visit('/household/goals')
+        ->click('@open-create-goal')
+        ->fill('goal-name', 'Home down payment')
+        ->fill('goal-target', '10000')
+        ->select('#goal-savings-source', 'account')
+        ->select('#goal-savings-account', $account->id)
+        ->click('@submit-goal')
+        ->assertSee('Home down payment')
+        ->assertSee('Wealthsimple Savings')
+        ->assertSee('Kevin')
+        ->assertSee('$1,250.00')
+        ->assertNoJavaScriptErrors();
+
+    $goal = Goal::query()->where('name', 'Home down payment')->sole();
+    expect($goal->linked_account_id)->toBe($account->id)
+        ->and($goal->linked_category_id)->toBeNull();
+});
+
+it('mentions savings accounts in the first-use goal guidance', function () {
+    actingAsOwner();
+
+    visit('/household/goals')
+        ->assertSee('Link a savings account, category, or debt balance and set a target.')
+        ->assertNoJavaScriptErrors();
+});
+
 it('edits, archives, and restores a goal with currency inputs', function () {
     $user = actingAsOwner();
     $category = $user->household()->categories()->where('name', 'Vacation')->firstOrFail();
@@ -136,7 +172,7 @@ it('pixel-diffs the add goal dialog', function () {
     visit('/household/goals')
         ->resize(1440, 1000)
         ->click('@open-create-goal')
-        ->assertSee('Savings progress follows the linked expense category.')
+        ->assertSee('Account-linked savings goals use the account’s full balance.')
         ->assertNoJavaScriptErrors()
         ->assertScreenshotMatches(false);
 });

@@ -10,8 +10,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Household\ReorderGoalsRequest;
 use App\Http\Requests\Household\StoreGoalRequest;
 use App\Http\Requests\Household\UpdateGoalRequest;
+use App\Models\Account;
 use App\Models\Category;
 use App\Models\Goal;
+use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Goal\GoalService;
 use App\Support\Money;
@@ -40,12 +42,19 @@ class GoalController extends Controller
                 fn ($query) => $query->where('status', 'archived'),
                 fn ($query) => $query->whereIn('status', ['active', 'achieved']))
             ->with([
-                'account:id,name,starting_balance',
+                'account:id,name,starting_balance,owner_user_id',
+                'account.owner:id,name',
                 'category:id,name,category_group_id,kind',
                 'category.group:id,direction',
                 'paymentCategory:id,name,category_group_id',
                 'paymentCategory.group:id,direction',
                 'position:id,name',
+                'transactions' => fn ($query) => $query
+                    ->where('household_id', $household->id)
+                    ->where('amount', '>', 0)
+                    ->whereHas('category.group', fn ($categoryGroup) => $categoryGroup->where('direction', 'transfer'))
+                    ->with(['account:id,name', 'category:id,name'])
+                    ->orderByDesc('date'),
             ])
             ->orderBy('sort_order')->orderBy('created_at')
             ->get()
@@ -67,8 +76,16 @@ class GoalController extends Controller
                     'payment_category_id' => $goal->payment_category_id,
                     'linked_position_id' => $goal->linked_position_id,
                     'linked_to' => $goal->category?->name ?? $goal->account?->name ?? $goal->position?->name,
+                    'linked_owner' => $goal->account !== null ? ($goal->account->owner?->name ?? __('Joint')) : null,
                     'payment_category' => $goal->paymentCategory?->name,
                     'payment_category_direction' => $goal->paymentCategory?->direction,
+                    'linked_transfers' => $goal->transactions->map(fn (Transaction $transaction): array => [
+                        'id' => $transaction->id,
+                        'date' => $transaction->date->toDateString(),
+                        'payee' => $transaction->payee,
+                        'account' => $transaction->account?->name,
+                        'amount' => Money::format($transaction->amount),
+                    ])->values()->all(),
                 ];
 
                 if ($goal->type === 'pay_down') {
@@ -130,6 +147,16 @@ class GoalController extends Controller
                 ->orderBy('name')
                 ->get(['id', 'name', 'category_group_id'])
                 ->map(fn (Category $category): array => ['id' => $category->id, 'name' => $category->name, 'group_name' => $category->group?->name, 'direction' => $category->direction, 'archived' => $category->archived]),
+            'savingsAccounts' => $household->accounts()
+                ->where(fn ($query) => $query
+                    ->where('archived', false)
+                    ->orWhereIn('id', Goal::query()
+                        ->where('household_id', $household->id)
+                        ->whereNotNull('linked_account_id')
+                        ->select('linked_account_id')))
+                ->whereIn('type', Account::SAVINGS_GOAL_TYPES)
+                ->orderBy('name')
+                ->get(['id', 'name', 'archived', 'type']),
             'accounts' => $household->accounts()
                 ->where(fn ($query) => $query
                     ->where('archived', false)
