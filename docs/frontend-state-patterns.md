@@ -1,8 +1,36 @@
-# Pattern: Svelte 5 class stores
+# Frontend state patterns
 
-The house pattern for client reactivity in this app. Architecture rules that consume it live in [`architecture-svelte.md`](./architecture-svelte.md).
+This pattern applies to Svelte screens and widgets in Earmark. [Frontend architecture](./frontend-architecture.md) explains when to choose Livewire, Alpine, or Svelte, including the proposed [Livewire form setup](./frontend-architecture.md#livewire-forms).
 
-This is the theory behind those rules — the mental model, the three scopes, the tree, and the one leak you must not create. It is adapted from [Ben Davis's walkthrough of classes, runes, and context](https://github.com/bmdavis419/Svelte-Stores-Streams-Effect) (the chat class, the counter context, the toast-in-the-root-layout example) and restated for **Laravel + Inertia**, not SvelteKit.
+## Choose who owns the state
+
+| State | Owner |
+|---|---|
+| Saved records, access, and business rules | Laravel services, Actions, and policies |
+| Fields and validation errors on a routine Livewire form | The component or its `Livewire\Form` object. Bind with `wire:model` and validate in the save action. |
+| A dialog, local preview, or shared browser draft on a Blade or Livewire page | Alpine. Use `x-data` for local state and `Alpine.data()` when the behavior or its inputs are reused. |
+| A browser workflow on an Inertia page | Svelte. Pass inputs as props and use runes for editable drafts and derived values. Extract a class as the browser logic grows. |
+
+For a shared preview on an Alpine page, a registered provider can take an explicit input. If the editor can replace its draft, pass a function so the preview reads the current value.
+
+```js
+Alpine.data('invoicePreview', (readDraft) => ({
+    get lines() {
+        return readDraft().lines;
+    },
+}));
+```
+
+```html
+<!-- Inside the editor's Alpine scope -->
+<section x-data="invoicePreview(() => draft)">
+    <span x-text="lines.length"></span> line items
+</section>
+```
+
+Use a Blade component to reuse the markup. A saved page can render it directly from Blade props. Alpine and Svelte both support keyed lists when rows are added, removed, or reordered. Choose Svelte when the page benefits from composing several reactive components around the same draft or reusing them across Inertia pages.
+
+[Alpine.data parameters](https://alpinejs.dev/globals/alpine-data#initial-parameters) · [Svelte props](https://svelte.dev/docs/svelte/$props)
 
 ---
 
@@ -29,7 +57,7 @@ These four runes are the ones that matter:
 
 They are identical in a page `<script>` and in a `.svelte.ts` class. There is no second reactivity system. You are not wrapping a `writable`. You are not returning a store contract. You write `messages = $state<Message[]>([])` on the class and `chat.messages` in the markup, and it just updates.
 
-Svelte 4 `readable` / `writable` / `derived` are the old syntax. bits-ui internals still use them; leave those alone. **New client state is `$state` on a class.**
+Svelte 4 `readable` / `writable` / `derived` are the old syntax. bits-ui internals still use them; leave those alone. Use `$state` in Svelte and extract a class when the logic outgrows the component script.
 
 ---
 
@@ -120,8 +148,8 @@ Same class. Three places you are allowed to `new` it. The scope is a decision ab
                                       │ two places need the same object
                                       ▼
                     ┌─────────────────────────────────────┐
-                    │  setChatState() in a persistent     │  one instance for the subtree
-                    │  layout; getChatState() below       │
+                    │  setChatState() in a common parent  │  one instance for the subtree
+                    │  getChatState() below                │
                     └─────────────────────────────────────┘
 ```
 
@@ -173,7 +201,7 @@ Colocate the `.svelte.ts` next to the page that owns it (`pages/projects/BoardSt
 
 ### 3. Context store
 
-Svelte is a tree. A parent provides a value; every descendant can ask for it by key. In SvelteKit that parent is `+layout.svelte`. In this app the parent is a **persistent Inertia layout** (`AppLayout`, `AuthLayout`). Pages swap underneath. Layouts do not. That is why the store is born in the layout: it outlives the page.
+A parent provides a value to its descendants by key. Put a store for one page in the nearest common parent. For example, the transaction editor and its preview can share an instance provided by their page. Put a store in a **persistent Inertia layout** (`AppLayout` or `AuthLayout`) when it should survive visits within that layout.
 
 ```
 AppLayout                 ← setCounterState() lives here
@@ -264,18 +292,18 @@ Call `getCounterState()` with no argument and you get the default. That is the c
 
 ---
 
-## The tree, in this app
+## The Inertia component tree
 
-SvelteKit's tree is `+layout.svelte` → `+page.svelte` → imported components. This app's tree is:
+Earmark's Svelte pages use Inertia layouts:
 
 ```
 createInertiaApp layout resolver   (app.ts)
         │
         ▼
-  AppLayout / AuthLayout           ← persistent. setContext belongs here
+  AppLayout / AuthLayout           ← context that survives Inertia visits
         │
         ▼
-  page (pages/projects/Index.svelte)   ← swaps on every Inertia visit
+  page (pages/projects/Index.svelte)   ← context for this page and its children
         │
         ▼
   components
@@ -283,12 +311,12 @@ createInertiaApp layout resolver   (app.ts)
 
 Consequences:
 
-- **`set*` in a persistent layout, never in a page**, if the store must survive navigation or be visible to more than one page. A `new` in a page script dies when Inertia unmounts that page.
+- **Provide context at the scope that owns it.** A page scope ends when Inertia unmounts the page. A layout scope can survive visits inside that layout.
 - **`get*` anywhere below the `set*`.** A component imported into the page can call `getToastState()` because the layout already provided it.
 - **A page-local `new` is still correct** when the state should die with the page (a create-form wizard, a one-off canvas).
-- **Do not `set*` in a child and expect a parent or sibling to `get*`.** Context flows down. The layout is the parent of every authenticated page; that is the highest legal `set*` for app-wide stores.
+- **Context flows down.** Provide a shared instance in the common parent. A separately mounted Svelte widget has its own tree. Give it its own instance and use explicit props or events to connect to the surrounding Blade or Livewire page.
 
-The toast example from the source walkthrough is the canonical app-wide store: the root layout calls `setToastState()` *and* mounts the toast UI. Any descendant calls `getToastState().open('Saved')`. One instance, one mount point, no prop drilling.
+The toast example from the source walkthrough is a layout-wide store: the root layout calls `setToastState()` *and* mounts the toast UI. Any descendant calls `getToastState().open('Saved')`. One instance, one mount point, no prop drilling.
 
 Server flash is a different path — `Inertia::flash(...)` → `initializeFlashToast()` → sonner. Do not route server flash through the toast class. The class is for client-originated notices.
 
@@ -337,7 +365,7 @@ It may not:
 - Replace a Form Request, a policy, or an Inertia visit
 - Cache an Inertia prop and treat the cache as fresher than the next `page.props`
 
-After a write that matters, visit or reload so the prop comes back down. The class can make the click feel instant; it cannot become a second backend.
+After an Inertia write, use the returned props or reload the relevant props to reflect the saved state. A standalone Svelte widget can hand its draft to the owning Livewire form at submit time. Laravel authorizes, validates, and persists either submission. Keep a single owner for each editable field.
 
 `$derived` is for values you can compute from `$state` (`messageCount`, `isFirst`, `filtered`). `$effect` is for the outside world (subscribe, listen, connect). If you are writing `$effect(() => { this.x = this.y + 1 })`, you wanted `$derived`.
 
@@ -346,14 +374,17 @@ After a write that matters, visit or reload so the prop comes back down. The cla
 ## Decision
 
 ```
-Is the backend the authority on this value?
-  yes → Inertia prop. Change it by visiting a route.
-  no  → $state.
+Which screen owns this state?
+  Livewire form fields and errors        → component or Livewire Form object
+  Browser state on a Blade page          → Alpine x-data or Alpine.data()
+  Browser state on a Svelte screen       → $state
+  Saved data on an Inertia page          → props from Laravel
 
-Who else needs this $state?
-  nobody, and it's one or two fields     → inline in the page script
-  nobody, but the script is getting fat  → class in a colocated .svelte.ts, `new` in the page
-  other components / other pages         → class + set* in a persistent layout + get* below
+Who needs the Svelte $state?
+  one component, simple fields           → inline
+  one component, complex behavior        → local .svelte.ts class instance
+  descendants under a common parent      → props or context at that parent
+  several Inertia pages in one layout    → context in the persistent layout
 
 Are you about to write `export const x = new ...`?
   stop. that is the leak. use context.

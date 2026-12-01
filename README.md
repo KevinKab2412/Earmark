@@ -50,7 +50,7 @@ provider in the core product.
 ## Documentation
 
 - [CONTEXT.md](CONTEXT.md) — household language
-- [docs/architecture-svelte.md](docs/architecture-svelte.md) — Laravel, Inertia, and Svelte layering
+- [Frontend architecture](docs/frontend-architecture.md) — frontend choices, forms, and Laravel boundaries
 - [docs/adr](docs/adr) — household-owned balance sheet; server-owned projection math
 
 ## Self-hosting
