@@ -17,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Inertia\Inertia;
 use Inertia\Response;
+use stdClass;
 
 class ReportController extends Controller
 {
@@ -39,8 +40,8 @@ class ReportController extends Controller
         return Inertia::render('household/Reports', [
             'type' => $type,
             'filters' => $filters,
-            'result' => $this->result($household, $type, $filters),
-            'savedReports' => SavedReport::query()
+            'result' => fn (): array => $this->result($household, $type, $filters),
+            'savedReports' => fn () => SavedReport::query()
                 ->where('household_id', $household->id)
                 ->orderBy('name')
                 ->get()
@@ -50,8 +51,13 @@ class ReportController extends Controller
                     'type' => $report->type,
                     'filters' => $report->filters,
                 ]),
-            'accounts' => $household->accounts()->where('archived', false)->orderBy('name')->get(['id', 'name']),
-            'categories' => $household->categories()->where('archived', false)->whereHas('group', fn ($query) => $query->whereIn('direction', ['income', 'expense']))->with('group:id,direction')->orderBy('name')->get(['id', 'name', 'category_group_id']),
+            'accounts' => fn () => $household->accounts()->where('archived', false)->orderBy('name')->get(['id', 'name']),
+            'categories' => fn () => $household->categories()
+                ->where('archived', false)
+                ->whereHas('group', fn ($query) => $query->whereIn('direction', ['income', 'expense']))
+                ->orderBy('name')
+                ->toBase()
+                ->get(['id', 'name']),
             'types' => self::TYPES,
         ]);
     }
@@ -145,15 +151,23 @@ class ReportController extends Controller
     private function cashFlowResult(Household $household, array $filters): array
     {
         $totals = $this->reporting->cashFlow($household, $filters);
+        $entries = $this->reporting->cashFlowPage($household, $filters);
 
         return [
             'income' => Money::format($totals['income_cents']),
             'expense' => Money::format($totals['expense_cents']),
             'net' => Money::format($totals['net_cents']),
-            'drilldown' => collect($this->reporting->drilldown($household, $filters))->map(fn (array $r): array => [
-                ...$r,
-                'amount' => Money::format($r['amount_cents']),
-            ])->all(),
+            'drilldown' => [
+                'data' => array_map(fn (stdClass $entry): array => [
+                    'id' => $entry->split_row ? 'split-'.$entry->id : $entry->id,
+                    'date' => substr($entry->date, 0, 10),
+                    'payee' => $entry->payee,
+                    'category' => $entry->category,
+                    'amount' => Money::format((int) $entry->amount),
+                ], $entries->items()),
+                'prev_page_url' => $entries->previousPageUrl(),
+                'next_page_url' => $entries->nextPageUrl(),
+            ],
         ];
     }
 
@@ -175,19 +189,18 @@ class ReportController extends Controller
      */
     private function budgetRows(Household $household, array $filters): array
     {
-        return $household->categories()
+        $categories = $household->categories()
             ->where('archived', false)
             ->whereHas('group', fn ($query) => $query->whereIn('direction', ['income', 'expense']))
+            ->with('group:id,direction')
             ->orderBy('name')
-            ->get()
-            ->map(function (Category $category) use ($filters): array {
-                $summary = $this->budget->summaryForMonth($category, $filters['year'], $filters['month']);
+            ->get();
+        $summaries = $this->budget->summariesForMonth($categories, $filters['year'], $filters['month']);
 
-                return [
-                    'label' => $category->name,
-                    'value' => Money::format($summary['available']),
-                ];
-            })->all();
+        return $categories->map(fn (Category $category): array => [
+            'label' => $category->name,
+            'value' => Money::format($summaries[$category->id]['available']),
+        ])->all();
     }
 
     /**

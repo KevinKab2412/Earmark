@@ -9,7 +9,7 @@ use App\Models\Household;
 use App\Models\Valuation;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Collection;
+use Illuminate\Database\Eloquent\Builder;
 
 class SnapshotService
 {
@@ -24,7 +24,11 @@ class SnapshotService
         $asOf ??= CarbonImmutable::now();
         $staleBefore = $asOf->subDays(self::STALE_AFTER_DAYS)->toDateString();
 
-        $positions = $this->positions($household, $filters);
+        $positions = $this->positionsQuery($household, $filters)
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->with(['valuations', 'owner'])
+            ->get();
 
         $rows = $positions->map(function (FinancialPosition $position) use ($asOf) {
             $valuation = $this->latestValuation($position, $asOf);
@@ -32,20 +36,11 @@ class SnapshotService
             return [
                 'position' => $position,
                 'valuation' => $valuation,
-                'signed_cents' => $this->signedCents($position, $valuation),
+                'amount' => $valuation?->amount ?? 0,
             ];
         });
 
-        $investable = $this->sumAssets($rows, PositionPurpose::Investable);
-        $homePurchase = $this->sumAssets($rows, PositionPurpose::HomePurchase);
-        $homeAssets = $this->sumAssets($rows, PositionPurpose::PrimaryResidence);
-        $homeLiabilities = $this->sumLiabilities($rows, PositionPurpose::PrimaryResidence);
-        $totalAssets = $rows
-            ->filter(fn (array $row) => $row['position']->classification === PositionClassification::Asset)
-            ->sum('signed_cents');
-        $totalLiabilities = $rows
-            ->filter(fn (array $row) => $row['position']->classification === PositionClassification::Liability)
-            ->sum(fn (array $row) => abs($row['signed_cents']));
+        $totals = $this->totals($rows);
 
         $valued = $rows->pluck('valuation')->filter();
         $oldest = $valued->min(fn (Valuation $valuation) => $valuation->valued_at?->toDateString());
@@ -63,14 +58,11 @@ class SnapshotService
         return [
             'calculated_at' => $asOf->toIso8601String(),
             'has_positions' => $positions->isNotEmpty(),
-            'investable_cents' => $investable,
-            'home_purchase_cents' => $homePurchase,
-            'home_equity_cents' => $homeAssets - $homeLiabilities,
-            'total_net_worth_cents' => $totalAssets - $totalLiabilities,
-            'investable' => Money::format($investable),
-            'home_purchase' => Money::format($homePurchase),
-            'home_equity' => Money::format($homeAssets - $homeLiabilities),
-            'total_net_worth' => Money::format($totalAssets - $totalLiabilities),
+            ...$totals,
+            'investable' => Money::format($totals['investable_cents']),
+            'home_purchase' => Money::format($totals['home_purchase_cents']),
+            'home_equity' => Money::format($totals['home_equity_cents']),
+            'total_net_worth' => Money::format($totals['total_net_worth_cents']),
             'freshness' => [
                 'oldest_valued_at' => $oldest,
                 'newest_valued_at' => $newest,
@@ -103,25 +95,43 @@ class SnapshotService
     }
 
     /**
-     * @param  Collection<int, array{position: FinancialPosition, valuation: ?Valuation, signed_cents: int}>  $rows
+     * @param  iterable<array{position: FinancialPosition, amount: int}>  $rows
+     * @return array{investable_cents: int, home_purchase_cents: int, home_equity_cents: int, total_net_worth_cents: int}
      */
-    private function sumAssets(Collection $rows, PositionPurpose $purpose): int
+    private function totals(iterable $rows): array
     {
-        return $rows
-            ->filter(fn (array $row) => $row['position']->classification === PositionClassification::Asset
-                && $row['position']->purpose === $purpose)
-            ->sum('signed_cents');
-    }
+        $investable = 0;
+        $homePurchase = 0;
+        $homeEquity = 0;
+        $netWorth = 0;
 
-    /**
-     * @param  Collection<int, array{position: FinancialPosition, valuation: ?Valuation, signed_cents: int}>  $rows
-     */
-    private function sumLiabilities(Collection $rows, PositionPurpose $purpose): int
-    {
-        return $rows
-            ->filter(fn (array $row) => $row['position']->classification === PositionClassification::Liability
-                && $row['position']->purpose === $purpose)
-            ->sum(fn (array $row) => abs($row['signed_cents']));
+        foreach ($rows as ['position' => $position, 'amount' => $amount]) {
+            $purpose = PositionPurpose::from($position->getRawOriginal('purpose'));
+            if ($position->classification === PositionClassification::Liability) {
+                $debt = abs($amount);
+                $netWorth -= $debt;
+                if ($purpose === PositionPurpose::PrimaryResidence) {
+                    $homeEquity -= $debt;
+                }
+
+                continue;
+            }
+
+            $netWorth += $amount;
+            match ($purpose) {
+                PositionPurpose::Investable => $investable += $amount,
+                PositionPurpose::HomePurchase => $homePurchase += $amount,
+                PositionPurpose::PrimaryResidence => $homeEquity += $amount,
+                PositionPurpose::Other => null,
+            };
+        }
+
+        return [
+            'investable_cents' => $investable,
+            'home_purchase_cents' => $homePurchase,
+            'home_equity_cents' => $homeEquity,
+            'total_net_worth_cents' => $netWorth,
+        ];
     }
 
     /**
@@ -143,18 +153,14 @@ class SnapshotService
 
     /**
      * @param  array{owner_user_id?: ?string, purpose?: ?string}  $filters
-     * @return Collection<int, FinancialPosition>
+     * @return Builder<FinancialPosition>
      */
-    private function positions(Household $household, array $filters = []): Collection
+    private function positionsQuery(Household $household, array $filters): Builder
     {
-        return $household->financialPositions()
+        return $household->financialPositions()->getQuery()
             ->where('archived', false)
             ->when(! empty($filters['owner_user_id']), fn ($q) => $q->where('owner_user_id', $filters['owner_user_id']))
-            ->when(! empty($filters['purpose']), fn ($q) => $q->where('purpose', $filters['purpose']))
-            ->orderBy('sort_order')
-            ->orderBy('name')
-            ->with(['valuations', 'owner'])
-            ->get();
+            ->when(! empty($filters['purpose']), fn ($q) => $q->where('purpose', $filters['purpose']));
     }
 
     /**
@@ -166,42 +172,74 @@ class SnapshotService
      */
     public function history(Household $household, int $months = 12, array $filters = []): array
     {
-        $positions = $this->positions($household, $filters);
-        $now = CarbonImmutable::now();
+        if ($months <= 0) {
+            return [];
+        }
+
+        $lastMonth = CarbonImmutable::now()->startOfMonth();
+        $firstMonth = $lastMonth->subMonths($months - 1);
+        $positions = $this->positionsQuery($household, $filters)->get(['id', 'classification', 'purpose']);
+        $valuations = $this->monthlyValuations(
+            $positions->modelKeys(),
+            $firstMonth->format('Y-m'),
+            $lastMonth->addMonth()->toDateString(),
+        );
+
+        $amounts = [];
         $series = [];
-
-        for ($i = $months - 1; $i >= 0; $i--) {
-            $asOf = $now->subMonths($i)->endOfMonth();
-
-            $rows = $positions->map(fn (FinancialPosition $position): array => [
-                'position' => $position,
-                'valuation' => $this->latestValuation($position, $asOf),
-                'signed_cents' => $this->signedCents($position, $this->latestValuation($position, $asOf)),
-            ]);
-
-            $homeAssets = $this->sumAssets($rows, PositionPurpose::PrimaryResidence);
-            $homeLiabilities = $this->sumLiabilities($rows, PositionPurpose::PrimaryResidence);
-            $totalAssets = $rows->filter(fn (array $row) => $row['position']->classification === PositionClassification::Asset)->sum('signed_cents');
-            $totalLiabilities = $rows->filter(fn (array $row) => $row['position']->classification === PositionClassification::Liability)->sum(fn (array $row) => abs($row['signed_cents']));
+        for ($month = $firstMonth; $month->lte($lastMonth); $month = $month->addMonth()) {
+            $monthKey = $month->format('Y-m');
+            $rows = [];
+            foreach ($positions as $position) {
+                $amount = $valuations[$position->id][$monthKey]['amount'] ?? $amounts[$position->id] ?? 0;
+                $amounts[$position->id] = $amount;
+                $rows[] = ['position' => $position, 'amount' => $amount];
+            }
 
             $series[] = [
-                'date' => $asOf->toDateString(),
-                'investable_cents' => $this->sumAssets($rows, PositionPurpose::Investable),
-                'home_purchase_cents' => $this->sumAssets($rows, PositionPurpose::HomePurchase),
-                'home_equity_cents' => $homeAssets - $homeLiabilities,
-                'total_net_worth_cents' => $totalAssets - $totalLiabilities,
+                'date' => $month->endOfMonth()->toDateString(),
+                ...$this->totals($rows),
             ];
         }
 
         return $series;
     }
 
-    private function signedCents(FinancialPosition $position, ?Valuation $valuation): int
+    /**
+     * Earlier valuations compete for the first month so its opening value can carry forward.
+     *
+     * @param  array<int, int|string>  $positionIds
+     * @return array<string, array<string, array{order: string, amount: int}>>
+     */
+    private function monthlyValuations(array $positionIds, string $firstMonth, string $afterLastMonth): array
     {
-        $amount = $valuation?->amount ?? 0;
+        if ($positionIds === []) {
+            return [];
+        }
 
-        return $position->classification === PositionClassification::Liability
-            ? -$amount
-            : $amount;
+        $valuations = Valuation::query()
+            ->whereIn('financial_position_id', $positionIds)
+            ->where('archived', false)
+            ->whereNotNull('valued_at')
+            ->select(['id', 'financial_position_id', 'valued_at', 'amount'])
+            ->cursor();
+
+        $latest = [];
+        foreach ($valuations as $valuation) {
+            $date = CarbonImmutable::parse($valuation->valued_at)->toDateString();
+            if ($date >= $afterLastMonth) {
+                continue;
+            }
+
+            $month = max($firstMonth, substr($date, 0, 7));
+            $order = $date.$valuation->id;
+            $positionId = $valuation->financial_position_id;
+
+            if (strcmp($order, $latest[$positionId][$month]['order'] ?? '') > 0) {
+                $latest[$positionId][$month] = ['order' => $order, 'amount' => $valuation->amount];
+            }
+        }
+
+        return $latest;
     }
 }

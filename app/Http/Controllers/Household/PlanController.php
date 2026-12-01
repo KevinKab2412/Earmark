@@ -46,14 +46,19 @@ class PlanController extends Controller
             ->orderBy('name')
             ->get();
 
-        $planGroups = $groups->map(function (CategoryGroup $group) use ($cursor): array {
-            $categories = $group->categories->map(function (Category $category) use ($cursor): array {
-                $summary = $this->budget->summaryForMonth($category, $cursor->year, $cursor->month);
+        $summaries = $this->budget->summariesForMonth(
+            $groups->flatMap(fn (CategoryGroup $group) => $group->categories),
+            $cursor->year,
+            $cursor->month,
+        );
+        $planGroups = $groups->map(function (CategoryGroup $group) use ($summaries): array {
+            $categories = $group->categories->map(function (Category $category) use ($summaries): array {
+                $summary = $summaries[$category->id];
 
                 return [
                     'id' => $category->id,
                     'name' => $category->name,
-                    'direction' => $category->direction,
+                    'direction' => $category->group?->direction,
                     'budgetable' => $category->isBudgetable(),
                     'icon' => $category->icon,
                     'planned' => Money::format($summary['planned_amount']),
@@ -204,9 +209,15 @@ class PlanController extends Controller
 
             fputcsv($handle, ['Section', 'Group', 'Category', 'Planned', 'Actual', 'Remaining']);
 
+            $summaries = $this->budget->summariesForMonth(
+                $groups->flatMap(fn (CategoryGroup $group) => $group->categories),
+                $cursor->year,
+                $cursor->month,
+            );
+
             foreach ($groups as $group) {
                 foreach ($group->categories as $category) {
-                    $summary = $this->budget->summaryForMonth($category, $cursor->year, $cursor->month);
+                    $summary = $summaries[$category->id];
                     $budgetable = $category->isBudgetable();
                     $section = match ($category->direction) {
                         'income' => 'Income',

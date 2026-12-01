@@ -262,7 +262,7 @@ test('the overview transaction preview lists recent categorized activity and omi
 });
 
 test('the spending chart compares monthly expense totals and excludes income, transfers, refunds, and excluded rows', function () {
-    $this->travelTo(now()->setDay(15));
+    $this->travelTo('2026-09-15 12:00:00');
 
     $user = User::factory()->create();
     $household = $user->household();

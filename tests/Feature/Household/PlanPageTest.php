@@ -7,6 +7,7 @@ use App\Models\CategoryGroup;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\CategoryBudgetService;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 
 test('plan page renders category groups for the selected month', function () {
@@ -22,6 +23,31 @@ test('plan page renders category groups for the selected month', function () {
             ->has('categories')
             ->has('groupsForSelect')
         );
+});
+
+test('adding budget categories does not increase the query count for the plan page', function () {
+    $this->travelTo('2026-06-15 12:00:00');
+    $user = actingAsOwner();
+    $household = $user->household();
+    $planUrl = route('household.plan.index');
+
+    $queryCount = function () use ($planUrl): int {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        try {
+            $this->get($planUrl)->assertOk();
+
+            return count(DB::getQueryLog());
+        } finally {
+            DB::disableQueryLog();
+        }
+    };
+
+    $initialCount = $queryCount();
+    Category::factory()->for($household)->count(3)->create();
+
+    expect($queryCount())->toBe($initialCount);
 });
 
 test('plan rows expose planned activity available and rollover by category', function () {

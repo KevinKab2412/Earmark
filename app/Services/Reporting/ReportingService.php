@@ -5,7 +5,11 @@ namespace App\Services\Reporting;
 use App\Models\Household;
 use App\Models\Transaction;
 use App\Models\TransactionSplit;
+use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Facades\DB;
+use stdClass;
 
 /**
  * Canonical, server-side reporting queries. Totals are computed from the same
@@ -21,29 +25,13 @@ class ReportingService
      */
     public function cashFlow(Household $household, array $filters): array
     {
-        if (empty($filters['category_id'])) {
-            $amounts = $this->query($household, $filters)->pluck('amount');
-        } else {
-            $amounts = $this->query($household, $filters)
-                ->where('is_split', false)
-                ->pluck('amount');
-
-            $splitAmounts = TransactionSplit::query()
-                ->where('category_id', $filters['category_id'])
-                ->whereHas('transaction', function ($query) use ($household, $filters): void {
-                    $query->where('household_id', $household->id)
-                        ->whereNull('transfer_pair_id')
-                        ->where('excluded_from_reports', false)
-                        ->when(! empty($filters['from']), fn ($q) => $q->whereDate('date', '>=', $filters['from']))
-                        ->when(! empty($filters['to']), fn ($q) => $q->whereDate('date', '<=', $filters['to']))
-                        ->when(! empty($filters['account_id']), fn ($q) => $q->where('account_id', $filters['account_id']));
-                })
-                ->pluck('amount');
-
-            $amounts = $amounts->concat($splitAmounts);
-        }
-        $income = (int) $amounts->filter(fn (int $a): bool => $a > 0)->sum();
-        $expense = (int) $amounts->filter(fn (int $a): bool => $a < 0)->sum();
+        $totals = DB::query()
+            ->fromSub($this->cashFlowEntries($household, $filters), 'entries')
+            ->selectRaw('SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) AS income')
+            ->selectRaw('SUM(CASE WHEN amount < 0 THEN amount ELSE 0 END) AS expense')
+            ->first();
+        $income = (int) ($totals->income ?? 0);
+        $expense = (int) ($totals->expense ?? 0);
 
         return [
             'income_cents' => $income,
@@ -54,49 +42,87 @@ class ReportingService
 
     /**
      * @param  array<string, mixed>  $filters
+     * @return Paginator<int, stdClass>
+     */
+    public function cashFlowPage(Household $household, array $filters): Paginator
+    {
+        return DB::query()
+            ->fromSub($this->cashFlowEntries($household, $filters), 'entries')
+            ->leftJoin('categories', 'categories.id', '=', 'entries.category_id')
+            ->orderByDesc('entries.date')
+            ->orderBy('entries.split_row')
+            ->orderByDesc('entries.created_at')
+            ->orderByDesc('entries.id')
+            ->simplePaginate(50, ['entries.id', 'entries.date', 'entries.payee', 'entries.amount', 'entries.split_row', 'categories.name as category'])
+            ->withQueryString();
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    private function cashFlowEntries(Household $household, array $filters): QueryBuilder
+    {
+        $transactions = $this->query($household, $filters)
+            ->select(['id', 'date', 'created_at', 'payee', 'category_id', 'amount'])
+            ->selectRaw('0 AS split_row');
+
+        if (empty($filters['category_id'])) {
+            return $transactions->toBase();
+        }
+
+        $splits = $this->reportableTransactions($household, $filters)
+            ->join('transaction_splits', 'transaction_splits.transaction_id', '=', 'transactions.id')
+            ->where('transaction_splits.category_id', $filters['category_id'])
+            ->select([
+                'transaction_splits.id',
+                'transactions.date',
+                'transaction_splits.created_at',
+                'transactions.payee',
+                'transaction_splits.category_id',
+                'transaction_splits.amount',
+            ])
+            ->selectRaw('1 AS split_row');
+
+        return $transactions->where('is_split', false)->toBase()->unionAll($splits->toBase());
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @param  'expense'|'income'  $direction
      * @return list<array{category: string, total_cents: int}>
      */
     public function byCategory(Household $household, array $filters, string $direction): array
     {
-        $isIncome = $direction === 'income';
-        $matchesDirection = function ($query) use ($direction): void {
-            $query->whereNull('category_id')
-                ->orWhereHas('category.group', fn ($groupQuery) => $groupQuery->where('direction', $direction));
-        };
+        $comparison = $direction === 'income' ? '>' : '<';
+        $categoryId = $filters['category_id'] ?? null;
+        $ledger = $this->reportableTransactions($household, $filters);
+        $transactions = (clone $ledger)
+            ->where('transactions.is_split', false)
+            ->where('transactions.amount', $comparison, 0)
+            ->when(! empty($categoryId), fn (Builder $query) => $query->where('transactions.category_id', $categoryId))
+            ->selectRaw('transactions.category_id, SUM(transactions.amount) AS total_cents')
+            ->groupBy('transactions.category_id')
+            ->toBase();
 
-        $transactions = $this->query($household, $filters)
-            ->where('is_split', false)
-            ->where($matchesDirection)
-            ->when($isIncome, fn ($query) => $query->where('amount', '>', 0), fn ($query) => $query->where('amount', '<', 0))
-            ->with('category:id,name')
-            ->get(['id', 'category_id', 'amount']);
+        $splits = $ledger->join('transaction_splits', 'transaction_splits.transaction_id', '=', 'transactions.id')
+            ->where('transaction_splits.amount', $comparison, 0)
+            ->when(! empty($categoryId), fn (Builder $query) => $query->where('transaction_splits.category_id', $categoryId))
+            ->selectRaw('transaction_splits.category_id, SUM(transaction_splits.amount) AS total_cents')
+            ->groupBy('transaction_splits.category_id')
+            ->toBase();
 
-        $splits = TransactionSplit::query()
-            ->where('amount', $isIncome ? '>' : '<', 0)
-            ->where($matchesDirection)
-            ->whereHas('transaction', function ($query) use ($household, $filters): void {
-                $query->where('household_id', $household->id)
-                    ->whereNull('transfer_pair_id')
-                    ->where('excluded_from_reports', false)
-                    ->when(! empty($filters['from']), fn ($q) => $q->whereDate('date', '>=', $filters['from']))
-                    ->when(! empty($filters['to']), fn ($q) => $q->whereDate('date', '<=', $filters['to']))
-                    ->when(! empty($filters['account_id']), fn ($q) => $q->where('account_id', $filters['account_id']));
-            })
-            ->when(! empty($filters['category_id']), fn ($query) => $query->where('category_id', $filters['category_id']))
-            ->with('category:id,name')
-            ->get(['category_id', 'amount']);
-
-        return $transactions->map(fn (Transaction $transaction): array => [
-            'category' => $transaction->category?->name ?? 'Uncategorized',
-            'amount' => (int) $transaction->amount,
-        ])->concat($splits->map(fn (TransactionSplit $split): array => [
-            'category' => $split->category?->name ?? 'Uncategorized',
-            'amount' => (int) $split->amount,
-        ]))
-            ->groupBy('category')
-            ->map(fn ($group, string $name): array => [
+        return DB::query()
+            ->fromSub($transactions->unionAll($splits), 'category_totals')
+            ->leftJoin('categories', 'categories.id', '=', 'category_totals.category_id')
+            ->leftJoin('category_groups', 'category_groups.id', '=', 'categories.category_group_id')
+            ->where(fn (QueryBuilder $query) => $query
+                ->whereNull('category_totals.category_id')
+                ->orWhere('category_groups.direction', $direction))
+            ->get(['categories.name as category', 'category_totals.total_cents'])
+            ->groupBy(fn (stdClass $row): string => $row->category ?? 'Uncategorized')
+            ->map(fn ($totals, string $name): array => [
                 'category' => $name,
-                'total_cents' => (int) $group->sum('amount'),
+                'total_cents' => (int) $totals->sum('total_cents'),
             ])
             ->sortBy('total_cents')
             ->values()
@@ -179,17 +205,26 @@ class ReportingService
      */
     private function query(Household $household, array $filters): Builder
     {
-        return Transaction::query()
-            ->where('household_id', $household->id)
-            ->whereNull('transfer_pair_id')
-            ->where('excluded_from_reports', false)
+        return $this->reportableTransactions($household, $filters)
             ->where(function (Builder $query): void {
                 $query->whereNull('category_id')
                     ->orWhereHas('category.group', fn (Builder $groupQuery) => $groupQuery->whereIn('direction', ['income', 'expense']));
             })
-            ->when(! empty($filters['from']), fn (Builder $q) => $q->whereDate('date', '>=', $filters['from']))
-            ->when(! empty($filters['to']), fn (Builder $q) => $q->whereDate('date', '<=', $filters['to']))
-            ->when(! empty($filters['account_id']), fn (Builder $q) => $q->where('account_id', $filters['account_id']))
             ->when(! empty($filters['category_id']), fn (Builder $q) => $q->where('category_id', $filters['category_id']));
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Builder<Transaction>
+     */
+    private function reportableTransactions(Household $household, array $filters): Builder
+    {
+        return Transaction::query()
+            ->where('transactions.household_id', $household->id)
+            ->whereNull('transactions.transfer_pair_id')
+            ->where('transactions.excluded_from_reports', false)
+            ->when(! empty($filters['from']), fn (Builder $query) => $query->whereDate('transactions.date', '>=', $filters['from']))
+            ->when(! empty($filters['to']), fn (Builder $query) => $query->whereDate('transactions.date', '<=', $filters['to']))
+            ->when(! empty($filters['account_id']), fn (Builder $query) => $query->where('transactions.account_id', $filters['account_id']));
     }
 }

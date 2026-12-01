@@ -12,7 +12,7 @@
 </script>
 
 <script lang="ts">
-    import { router } from '@inertiajs/svelte';
+    import { Link, router } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import ReportController from '@/actions/App/Http/Controllers/Household/ReportController';
     import AppHead from '@/components/AppHead.svelte';
@@ -23,13 +23,13 @@
 
     type Option = { id: string; name: string };
     type LabelValue = { label: string; value: string };
-    type Drill = { id: string; date: string; account: string | null; payee: string; category: string | null; amount: string };
+    type Drill = { id: string; date: string; payee: string; category: string | null; amount: string };
 
     type Result = {
         income?: string;
         expense?: string;
         net?: string;
-        drilldown?: Drill[];
+        drilldown?: { data: Drill[]; prev_page_url: string | null; next_page_url: string | null };
         rows?: LabelValue[];
     };
 
@@ -74,6 +74,9 @@
         })),
     );
     let saveName = $state('');
+    let pendingReport = $state<{ url: string; type: string } | null>(null);
+    const report = $derived(index({ query: query() }));
+    const runningSelectedReport = $derived(pendingReport?.url === report.url);
 
     function query(): Record<string, string> {
         const q: Record<string, string> = { type: form.type };
@@ -85,7 +88,21 @@
     }
 
     function run(): void {
-        router.get(index().url, query(), { preserveScroll: true, preserveState: true });
+        if (runningSelectedReport) return;
+
+        const destination = report;
+        const requestedType = form.type;
+        router.visit(destination, {
+            only: ['type', 'filters', 'result'],
+            preserveScroll: true,
+            preserveState: true,
+            onStart: () => {
+                pendingReport = { url: destination.url, type: requestedType };
+            },
+            onFinish: () => {
+                if (pendingReport?.url === destination.url) pendingReport = null;
+            },
+        });
     }
 
     function reopen(saved: Saved): void {
@@ -161,7 +178,9 @@
             </select>
         </div>
         <div class="flex items-end gap-2 md:col-span-5">
-            <Button type="button" onclick={run} data-test="run-report">Run</Button>
+            <Button type="button" onclick={run} disabled={runningSelectedReport} data-test="run-report">
+                {runningSelectedReport ? 'Running…' : 'Run'}
+            </Button>
             <Button variant="outline" asChild>
                 {#snippet children(props)}
                     <a href={exportHref} class={props.class} data-test="export-report">Export CSV</a>
@@ -183,22 +202,39 @@
         </div>
     {/if}
 
-    <div class="rounded-xl border p-4" data-test="report-result">
+    <span class="sr-only" role="status">
+        {pendingReport ? `Loading ${typeLabels[pendingReport.type] ?? pendingReport.type}…` : ''}
+    </span>
+
+    <div class="rounded-xl border p-4" aria-busy={pendingReport !== null} data-test="report-result">
+        <h2 class="mb-3 text-sm font-semibold">{typeLabels[type] ?? type}</h2>
         {#if type === 'cash_flow'}
             <div class="grid gap-4 sm:grid-cols-3">
                 <div><span class="text-sm text-muted-foreground">Income</span><br /><span class="text-lg font-semibold">{result.income}</span></div>
                 <div><span class="text-sm text-muted-foreground">Expense</span><br /><span class="text-lg font-semibold">{result.expense}</span></div>
                 <div><span class="text-sm text-muted-foreground">Net</span><br /><span class="text-lg font-semibold">{result.net}</span></div>
             </div>
-            {#if result.drilldown && result.drilldown.length > 0}
+            {#if result.drilldown?.data.length}
                 <table class="mt-4 w-full text-sm">
                     <thead class="text-left text-muted-foreground"><tr><th class="py-1 pr-4">Date</th><th class="py-1 pr-4">Payee</th><th class="py-1 pr-4">Category</th><th class="py-1 text-right">Amount</th></tr></thead>
                     <tbody>
-                        {#each result.drilldown as row (row.id)}
+                        {#each result.drilldown.data as row (row.id)}
                             <tr class="border-t"><td class="py-1 pr-4">{row.date}</td><td class="py-1 pr-4">{row.payee}</td><td class="py-1 pr-4">{row.category ?? '—'}</td><td class="py-1 text-right font-mono">{row.amount}</td></tr>
                         {/each}
                     </tbody>
                 </table>
+            {:else}
+                <p class="mt-4 text-sm text-muted-foreground">No transactions on this page.</p>
+            {/if}
+            {#if result.drilldown?.prev_page_url || result.drilldown?.next_page_url}
+                <nav aria-label="Cash flow transaction pages" class="mt-4 flex justify-end gap-4 border-t pt-4 text-sm">
+                    {#if result.drilldown.prev_page_url}
+                        <Link href={result.drilldown.prev_page_url} only={['result']} preserveState class="underline">Previous page</Link>
+                    {/if}
+                    {#if result.drilldown.next_page_url}
+                        <Link href={result.drilldown.next_page_url} only={['result']} preserveState class="underline">Next page</Link>
+                    {/if}
+                </nav>
             {/if}
         {:else}
             <table class="w-full text-sm">

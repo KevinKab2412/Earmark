@@ -9,123 +9,254 @@ use App\Models\CategoryRolloverSetting;
 use App\Models\Transaction;
 use App\Models\TransactionSplit;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection as ModelCollection;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Collection;
 
+/**
+ * @phpstan-type BudgetSummary array{planned_amount: int, activity: int, carryover: int, opening_balance: int, available: int, rollover_enabled: bool}
+ */
 class CategoryBudgetService
 {
     /**
-     * @return array{planned_amount: int, activity: int, carryover: int, opening_balance: int, available: int, rollover_enabled: bool}
+     * @return BudgetSummary
      */
     public function summaryForMonth(Category $category, int $year, int $month): array
     {
-        if (! $category->isBudgetable()) {
-            return $this->emptySummary();
-        }
+        return $this->summariesForMonth(collect([$category]), $year, $month)[$category->id];
+    }
 
+    /**
+     * @param  Collection<int, Category>  $categories
+     * @return array<string, BudgetSummary>
+     */
+    public function summariesForMonth(Collection $categories, int $year, int $month): array
+    {
         $targetMonth = CarbonImmutable::createFromDate($year, $month, 1)->startOfMonth();
-        $startingMonth = $category->starting_month
-            ? CarbonImmutable::parse($category->starting_month)->startOfMonth()
-            : CarbonImmutable::parse($category->created_at)->startOfMonth();
+        (new ModelCollection($categories->all()))->loadMissing('group');
 
-        if ($targetMonth->lt($startingMonth)) {
-            return $this->emptySummary();
+        $summaries = [];
+        foreach ($categories->groupBy('household_id') as $householdCategories) {
+            $startingMonths = [];
+            foreach ($householdCategories as $category) {
+                $summaries[$category->id] = $this->emptySummary();
+                if (! $category->isBudgetable()) {
+                    continue;
+                }
+
+                $startingMonth = CarbonImmutable::parse($category->starting_month ?? $category->created_at)->startOfMonth();
+                if ($startingMonth->lte($targetMonth)) {
+                    $startingMonths[$category->id] = $startingMonth;
+                }
+            }
+
+            if ($startingMonths === []) {
+                continue;
+            }
+
+            $categoryIds = array_keys($startingMonths);
+            $householdId = $householdCategories->first()?->household_id;
+            $endDate = $targetMonth->toDateString();
+            $nextMonth = $targetMonth->addMonth()->toDateString();
+
+            $plans = CategoryBudgetPlan::query()
+                ->whereIn('category_id', $categoryIds)
+                ->whereDate('effective_month', '<=', $endDate)
+                ->orderBy('effective_month')
+                ->get(['category_id', 'effective_month', 'planned_amount'])
+                ->groupBy('category_id');
+
+            $rolloverSettings = CategoryRolloverSetting::query()
+                ->whereIn('category_id', $categoryIds)
+                ->whereDate('effective_month', '<=', $endDate)
+                ->orderBy('effective_month')
+                ->get(['category_id', 'effective_month', 'enabled'])
+                ->groupBy('category_id');
+
+            $replayStarts = [];
+            foreach ($startingMonths as $categoryId => $startingMonth) {
+                $replayStarts[$categoryId] = $this->replayStart(
+                    $startingMonth,
+                    $targetMonth,
+                    $rolloverSettings->get($categoryId)?->all() ?? [],
+                );
+            }
+
+            $startDate = min($replayStarts)->toDateString();
+            $activityStarts = [];
+            foreach ($replayStarts as $categoryId => $replayStart) {
+                $activityStarts[$replayStart->lt($targetMonth) ? $startDate : $endDate][] = $categoryId;
+            }
+            $activity = $this->monthlyActivity($householdId, $activityStarts, $nextMonth);
+            $moves = $this->monthlyMoves($householdId, $categoryIds, $startDate, $endDate);
+
+            foreach ($householdCategories as $category) {
+                if (isset($startingMonths[$category->id])) {
+                    $summaries[$category->id] = $this->calculateSummary(
+                        $category,
+                        $startingMonths[$category->id],
+                        $replayStarts[$category->id],
+                        $targetMonth,
+                        array_values($plans->get($category->id)?->all() ?? []),
+                        array_values($rolloverSettings->get($category->id)?->all() ?? []),
+                        $activity[$category->id] ?? [],
+                        $moves[$category->id] ?? [],
+                    );
+                }
+            }
         }
 
-        $plans = CategoryBudgetPlan::query()
-            ->where('category_id', $category->id)
-            ->whereDate('effective_month', '<=', $targetMonth->toDateString())
-            ->orderBy('effective_month')
-            ->get(['effective_month', 'planned_amount']);
+        return $summaries;
+    }
 
-        $rolloverSettings = CategoryRolloverSetting::query()
-            ->where('category_id', $category->id)
-            ->whereDate('effective_month', '<=', $targetMonth->toDateString())
-            ->orderBy('effective_month')
-            ->get(['effective_month', 'enabled']);
+    public function planForMonth(Category $category, int $year, int $month): int
+    {
+        return $this->summaryForMonth($category, $year, $month)['planned_amount'];
+    }
 
-        $startDate = $startingMonth->toDateString();
-        $nextMonth = $targetMonth->addMonth()->toDateString();
-        $monthlyActivity = [];
+    public function availableForMonth(Category $category, int $year, int $month): int
+    {
+        return $this->summaryForMonth($category, $year, $month)['available'];
+    }
 
-        Transaction::query()
-            ->where('household_id', $category->household_id)
-            ->where('category_id', $category->id)
+    /**
+     * @param  array<string, list<string>>  $categoriesByStart
+     * @return array<string, array<string, int>>
+     */
+    private function monthlyActivity(?int $householdId, array $categoriesByStart, string $nextMonth): array
+    {
+        $transactionQuery = Transaction::query()
+            ->where('household_id', $householdId)
             ->where('is_split', false)
             ->whereNull('transfer_pair_id')
-            ->where('date', '>=', $startDate)
-            ->where('date', '<', $nextMonth)
-            ->get(['date', 'amount'])
-            ->each(function (Transaction $transaction) use (&$monthlyActivity): void {
-                $monthKey = CarbonImmutable::parse($transaction->date)->format('Y-m');
-                $monthlyActivity[$monthKey] = ($monthlyActivity[$monthKey] ?? 0) + (int) $transaction->amount;
-            });
+            ->selectRaw('category_id, date, SUM(amount) as amount')
+            ->groupBy('category_id', 'date')
+            ->toBase();
 
-        TransactionSplit::query()
-            ->where('category_id', $category->id)
-            ->whereHas('transaction', function ($query) use ($category, $startDate, $nextMonth): void {
-                $query->where('household_id', $category->household_id)
-                    ->whereNull('transfer_pair_id')
-                    ->where('date', '>=', $startDate)
-                    ->where('date', '<', $nextMonth);
-            })
-            ->with('transaction:id,date')
-            ->get(['transaction_id', 'amount'])
-            ->each(function (TransactionSplit $split) use (&$monthlyActivity): void {
-                if ($split->transaction === null) {
-                    return;
+        $splitQuery = TransactionSplit::query()
+            ->join('transactions', 'transactions.id', '=', 'transaction_splits.transaction_id')
+            ->where('transactions.household_id', $householdId)
+            ->whereNull('transactions.transfer_pair_id')
+            ->selectRaw('transaction_splits.category_id, transactions.date, SUM(transaction_splits.amount) as amount')
+            ->groupBy('transaction_splits.category_id', 'transactions.date')
+            ->toBase();
+
+        $transactions = $this->activityInRange($transactionQuery, 'category_id', 'date', $categoriesByStart, $nextMonth)->get();
+        $splits = $this->activityInRange($splitQuery, 'transaction_splits.category_id', 'transactions.date', $categoriesByStart, $nextMonth)->get();
+
+        $activity = [];
+        foreach ($transactions->concat($splits) as $row) {
+            $month = substr($row->date, 0, 7);
+            $activity[$row->category_id][$month] = ($activity[$row->category_id][$month] ?? 0) + (int) $row->amount;
+        }
+
+        return $activity;
+    }
+
+    /**
+     * @param  array<string, list<string>>  $categoriesByStart
+     */
+    private function activityInRange(QueryBuilder $query, string $categoryColumn, string $dateColumn, array $categoriesByStart, string $nextMonth): QueryBuilder
+    {
+        return $query->where($dateColumn, '<', $nextMonth)
+            ->where(function (QueryBuilder $query) use ($categoryColumn, $dateColumn, $categoriesByStart): void {
+                foreach ($categoriesByStart as $startDate => $categoryIds) {
+                    $query->orWhere(fn (QueryBuilder $range) => $range
+                        ->whereIn($categoryColumn, $categoryIds)
+                        ->where($dateColumn, '>=', $startDate));
                 }
-
-                $monthKey = CarbonImmutable::parse($split->transaction->date)->format('Y-m');
-                $monthlyActivity[$monthKey] = ($monthlyActivity[$monthKey] ?? 0) + (int) $split->amount;
             });
+    }
 
-        $monthlyMovesIn = [];
-        $monthlyMovesOut = [];
-        CategoryBudgetMove::query()
-            ->where('household_id', $category->household_id)
+    /**
+     * @param  list<string>  $categoryIds
+     * @return array<string, array<string, int>>
+     */
+    private function monthlyMoves(?int $householdId, array $categoryIds, string $startDate, string $endDate): array
+    {
+        $moves = CategoryBudgetMove::query()
+            ->where('household_id', $householdId)
             ->whereDate('effective_month', '>=', $startDate)
-            ->whereDate('effective_month', '<=', $targetMonth->toDateString())
-            ->where(function ($query) use ($category): void {
-                $query->where('to_category_id', $category->id)
-                    ->orWhere('from_category_id', $category->id);
+            ->whereDate('effective_month', '<=', $endDate)
+            ->whereColumn('from_category_id', '<>', 'to_category_id')
+            ->where(function ($query) use ($categoryIds): void {
+                $query->whereIn('to_category_id', $categoryIds)
+                    ->orWhereIn('from_category_id', $categoryIds);
             })
-            ->get(['effective_month', 'from_category_id', 'to_category_id', 'amount'])
-            ->each(function (CategoryBudgetMove $move) use ($category, &$monthlyMovesIn, &$monthlyMovesOut): void {
-                if ($move->to_category_id === $move->from_category_id) {
-                    return;
-                }
+            ->get(['effective_month', 'from_category_id', 'to_category_id', 'amount']);
 
-                $monthKey = CarbonImmutable::parse($move->effective_month)->format('Y-m');
+        $monthlyMoves = [];
+        foreach ($moves as $move) {
+            $month = CarbonImmutable::parse($move->effective_month)->format('Y-m');
+            $monthlyMoves[$move->to_category_id][$month] = ($monthlyMoves[$move->to_category_id][$month] ?? 0) + $move->amount;
+            $monthlyMoves[$move->from_category_id][$month] = ($monthlyMoves[$move->from_category_id][$month] ?? 0) - $move->amount;
+        }
 
-                if ($move->to_category_id === $category->id) {
-                    $monthlyMovesIn[$monthKey] = ($monthlyMovesIn[$monthKey] ?? 0) + (int) $move->amount;
-                }
+        return $monthlyMoves;
+    }
 
-                if ($move->from_category_id === $category->id) {
-                    $monthlyMovesOut[$monthKey] = ($monthlyMovesOut[$monthKey] ?? 0) + (int) $move->amount;
-                }
-            });
+    /**
+     * Only a continuous run of rollover-enabled months can carry into the target month.
+     *
+     * @param  array<int, CategoryRolloverSetting>  $rolloverSettings
+     */
+    private function replayStart(CarbonImmutable $startingMonth, CarbonImmutable $targetMonth, array $rolloverSettings): CarbonImmutable
+    {
+        $replayStart = $targetMonth;
+        $previousMonth = $targetMonth->subMonth()->toDateString();
 
+        foreach (array_reverse($rolloverSettings) as $setting) {
+            $effectiveDate = CarbonImmutable::parse($setting->effective_month);
+            if ($effectiveDate->toDateString() > $previousMonth) {
+                continue;
+            }
+
+            if (! $setting->enabled) {
+                break;
+            }
+
+            $replayStart = $startingMonth->setDate($effectiveDate->year, $effectiveDate->month, 1);
+            if ($effectiveDate->day !== 1) {
+                $replayStart = $replayStart->addMonth();
+            }
+            $previousMonth = $replayStart->subMonth()->toDateString();
+        }
+
+        return $replayStart->lt($startingMonth) ? $startingMonth : $replayStart;
+    }
+
+    /**
+     * @param  list<CategoryBudgetPlan>  $plans
+     * @param  list<CategoryRolloverSetting>  $rolloverSettings
+     * @param  array<string, int>  $monthlyActivity
+     * @param  array<string, int>  $monthlyMoves
+     * @return BudgetSummary
+     */
+    private function calculateSummary(
+        Category $category,
+        CarbonImmutable $startingMonth,
+        CarbonImmutable $replayStart,
+        CarbonImmutable $targetMonth,
+        array $plans,
+        array $rolloverSettings,
+        array $monthlyActivity,
+        array $monthlyMoves,
+    ): array {
+        $planDates = array_map(fn (CategoryBudgetPlan $plan): string => CarbonImmutable::parse($plan->effective_month)->toDateString(), $plans);
+        $rolloverDates = array_map(fn (CategoryRolloverSetting $setting): string => CarbonImmutable::parse($setting->effective_month)->toDateString(), $rolloverSettings);
         $planIndex = 0;
         $rolloverIndex = 0;
         $plannedAmount = 0;
         $rolloverEnabled = false;
 
-        while ($this->isBefore($plans[$planIndex]->effective_month ?? null, $startingMonth)) {
-            $plannedAmount = (int) $plans[$planIndex]->planned_amount;
-            $planIndex++;
-        }
-
-        while ($this->isBefore($rolloverSettings[$rolloverIndex]->effective_month ?? null, $startingMonth)) {
-            $rolloverEnabled = (bool) $rolloverSettings[$rolloverIndex]->enabled;
-            $rolloverIndex++;
-        }
-
         $previousAvailable = 0;
         $previousRollover = false;
         $result = $this->emptySummary();
+        $isIncome = $category->group?->direction === 'income';
 
-        for ($cursor = $startingMonth; $cursor->lte($targetMonth); $cursor = $cursor->addMonth()) {
-            while ($this->isOnOrBefore($plans[$planIndex]->effective_month ?? null, $cursor)) {
+        for ($cursor = $replayStart; $cursor->lte($targetMonth); $cursor = $cursor->addMonth()) {
+            $date = $cursor->toDateString();
+            while (isset($planDates[$planIndex]) && $planDates[$planIndex] <= $date) {
                 $plannedAmount = (int) $plans[$planIndex]->planned_amount;
                 $planIndex++;
             }
@@ -136,7 +267,7 @@ class CategoryBudgetService
             $carryover = $isStartingMonth ? 0 : ($previousRollover ? $previousAvailable : 0);
             $activity = (int) ($monthlyActivity[$monthKey] ?? 0);
 
-            while ($this->isOnOrBefore($rolloverSettings[$rolloverIndex]->effective_month ?? null, $cursor)) {
+            while (isset($rolloverDates[$rolloverIndex]) && $rolloverDates[$rolloverIndex] <= $date) {
                 $rolloverEnabled = (bool) $rolloverSettings[$rolloverIndex]->enabled;
                 $rolloverIndex++;
             }
@@ -144,9 +275,8 @@ class CategoryBudgetService
             $assigned = $openingBalance
                 + $carryover
                 + $plannedAmount
-                + (int) ($monthlyMovesIn[$monthKey] ?? 0)
-                - (int) ($monthlyMovesOut[$monthKey] ?? 0);
-            $available = $assigned + ($category->direction === 'income' ? -$activity : $activity);
+                + ($monthlyMoves[$monthKey] ?? 0);
+            $available = $assigned + ($isIncome ? -$activity : $activity);
 
             if ($cursor->equalTo($targetMonth)) {
                 $result = [
@@ -166,18 +296,8 @@ class CategoryBudgetService
         return $result;
     }
 
-    public function planForMonth(Category $category, int $year, int $month): int
-    {
-        return $this->summaryForMonth($category, $year, $month)['planned_amount'];
-    }
-
-    public function availableForMonth(Category $category, int $year, int $month): int
-    {
-        return $this->summaryForMonth($category, $year, $month)['available'];
-    }
-
     /**
-     * @return array{planned_amount: int, activity: int, carryover: int, opening_balance: int, available: int, rollover_enabled: bool}
+     * @return BudgetSummary
      */
     private function emptySummary(): array
     {
@@ -189,23 +309,5 @@ class CategoryBudgetService
             'available' => 0,
             'rollover_enabled' => false,
         ];
-    }
-
-    private function isBefore(mixed $effectiveMonth, CarbonImmutable $boundary): bool
-    {
-        if ($effectiveMonth === null) {
-            return false;
-        }
-
-        return CarbonImmutable::parse($effectiveMonth)->toDateString() < $boundary->toDateString();
-    }
-
-    private function isOnOrBefore(mixed $effectiveMonth, CarbonImmutable $boundary): bool
-    {
-        if ($effectiveMonth === null) {
-            return false;
-        }
-
-        return CarbonImmutable::parse($effectiveMonth)->toDateString() <= $boundary->toDateString();
     }
 }

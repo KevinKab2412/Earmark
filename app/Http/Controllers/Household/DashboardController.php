@@ -47,12 +47,13 @@ class DashboardController extends Controller
             ->with('group:id,direction')
             ->get();
 
-        $budgetRows = $budgetCategories->map(function (Category $category) use ($year, $month): array {
+        $summaries = $this->budget->summariesForMonth($budgetCategories, $year, $month);
+        $budgetRows = $budgetCategories->map(function (Category $category) use ($summaries): array {
             return [
                 'id' => $category->id,
                 'name' => $category->name,
-                'direction' => $category->direction,
-                ...$this->budget->summaryForMonth($category, $year, $month),
+                'direction' => $category->group?->direction,
+                ...$summaries[$category->id],
             ];
         });
 

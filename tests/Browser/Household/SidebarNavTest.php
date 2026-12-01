@@ -15,11 +15,14 @@ it('opens the import page from the sidebar', function () {
         ->assertNoJavaScriptErrors();
 });
 
-it('opens the budget from the sidebar', function () {
+it('opens the budget from the sidebar in the same document', function () {
     actingAsOwner();
 
-    visit('/household/dashboard')
+    $page = visit('/household/dashboard')
         ->click('Budget')
         ->assertPathIs('/household/plan')
         ->assertNoJavaScriptErrors();
+
+    expect($page->script("new URL(performance.getEntriesByType('navigation')[0].name).pathname"))
+        ->toBe('/household/dashboard');
 });
