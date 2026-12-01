@@ -1,36 +1,38 @@
-# Earmark frontend architecture
+# Full-Stack Architecture Prompt — Laravel + Inertia v3 + Svelte 5
 
-Use this guide to choose a frontend for an Earmark feature and wire it to the shared Laravel backend. [Frontend state patterns](./frontend-state-patterns.md) covers state ownership and Svelte class stores.
+Use this as a system/context prompt when asking an LLM to build features in this stack. The backend rules are grounded in the Laravel Boost guidelines shipped with this repo; the client state rules are the house pattern in [`patterns-svelte-class-stores.md`](./patterns-svelte-class-stores.md).
 
-## Current stack and adoption direction
+---
 
-Earmark currently ships Laravel 13, Inertia v3, and Svelte 5. Livewire is a proposed addition. The Livewire examples use v4 syntax and apply once the package and its layout are in place. Existing Inertia pages can stay in service as individual features adopt the hybrid setup.
+## Stack Overview
 
-| Feature | Default |
-|---|---|
-| Read-only detail or summary | A Blade view when the page can render from saved Laravel data. Pass data explicitly to reusable Blade components. |
-| Server-driven forms, settings, and tables | Livewire + Blade. Keep form inputs, validation, filtering, and pagination close to the Laravel component. |
-| Browser-only behavior on a Blade or Livewire page | Alpine for dialogs, keyboard shortcuts, and local drafts or previews. Reuse state and behavior through `Alpine.data()` and markup through Blade components. |
-| Screen with a substantial browser-side workflow | Svelte + Inertia when multiple interactive components share a draft, derived views, or a local workflow. Consider Earmark's transaction entry and statement review screens as examples of that shape. |
+- **Backend**: Laravel 13 on PHP 8.3+ with thin controllers, domain service classes, and Laravel Actions (`lorisleiva/laravel-actions`) for bespoke operations. Validation + authorization live in Form Requests and policies. Tests are Pest. Confirm installed major versions (`composer show --direct`, `package.json`) before relying on any package API — don't assume.
+- **Full-stack bridge**: Inertia v3 — no REST API for first-party screens, no client-side router of your own. Laravel owns routing; controllers return `Inertia::render('Page', $props)` and Inertia serializes those props across the wire to a Svelte page component. It's a classic server-driven app that renders as a single-page app.
+- **Client-side interactivity**: Svelte 5 (`@inertiajs/svelte`) with TypeScript and **runes**. Presentational, ephemeral state lives in `$state` — either inline in a page, or extracted into a class in a `.svelte.ts` file. Server-owned state arrives as Inertia props and is mutated by visiting a route, never by mutating props in place.
+- **Typed routes**: [Laravel Wayfinder](https://github.com/laravel/wayfinder) generates TypeScript functions for named routes and controller actions. Import route helpers from `@/routes/*` and controller actions from `@/actions/*` — never hand-write URL strings.
+- **UI kit**: bits-ui primitives under `resources/js/components/ui`, styled with Tailwind CSS v4. Icons from `@lucide/svelte`. Toasts via `svelte-sonner`.
+- **Build**: Vite 8 with `@sveltejs/vite-plugin-svelte`. Svelte 5 is required. All new Svelte code uses runes — no `export let`, no `on:click`, no `$:` labels.
 
-Choose at the route level by default. Adding, removing, or reordering rows alone can fit comfortably in Alpine. A separate Svelte route earns its place when keeping the whole interaction and its reusable views in Svelte makes the workflow easier to maintain.
+This is **not** a SvelteKit app. File-based `+page.svelte` / `+layout.svelte` routing does not exist here. Laravel owns URLs; Inertia persistent layouts (`AppLayout`, `AuthLayout`) are the tree that class stores hang off. The class / rune / context theory is the same; only the tree's root is different.
 
-## How the frontends fit together
+### Why this doc is strict
 
-- **Laravel owns routes, authentication, authorization, validation, and persistence.** Both frontends use the same web session, household scoping, policies, services, and Laravel Actions. The UI sends proposed changes and Laravel decides what can be saved.
-- **Blade and Livewire** serve HTML. Keep the Blade layout separate from the Inertia root view in `resources/views/app.blade.php`. Load Livewire and its bundled Alpine where needed. A read-only Blade layout can render without JavaScript. Pass saved data through Blade props and attach live bindings where the editor needs them.
-- **Svelte pages** use `Inertia::render('Page', $props)` on the Laravel route. Svelte 5 uses TypeScript and runes for client state. The Inertia entry remains `resources/js/app.ts`. Laravel owns URLs for these pages too.
-- **Navigation** uses ordinary named-route links across the Blade/Livewire and Inertia boundary so the browser loads the destination layout. Use Inertia `<Link>` or `router` for navigation inside Inertia and `wire:navigate` within the Livewire area where appropriate. Use `route()` from Blade and Wayfinder helpers from Svelte.
-- **A Svelte widget inside Livewire** is another option for a self-contained interaction. Mount it inside `wire:ignore`, unmount it when its host is removed, and pass data or events across an explicit interface. Decide who owns the draft before connecting it to a Livewire form. Load the widget's Vite entry on its host page and keep the Inertia bootstrap in the Inertia layout.
-- **Assets and UI** can share the Tailwind v4 stylesheet and design tokens through Vite. The existing Svelte screens use bits-ui, `@lucide/svelte`, and `svelte-sonner`. Use Blade components for Blade markup.
+Inertia enforces a **physical server/client boundary**. The backend is PHP, the frontend is Svelte, and only serialized props cross the seam. That wall gives you a lot for free — server state can't be silently mutated on the client, and there's a single obvious place (the controller) where a page's data is assembled.
 
-[Livewire page components](https://livewire.laravel.com/docs/4.x/pages) · [Alpine.data](https://alpinejs.dev/globals/alpine-data) · [Inertia routing](https://inertiajs.com/docs/v3/the-basics/routing) · [Livewire wire:ignore](https://livewire.laravel.com/docs/4.x/wire-ignore) · [Svelte mount and unmount](https://svelte.dev/docs/svelte/imperative-component-api)
+But the wall also creates its own failure modes, and this doc is a **mandate, not a preference** about them:
+
+1. **The controller is the entry point** — the "thin controller" discipline is the whole game on the backend. Business logic that creeps into the controller is business logic nobody can reuse from a job, command, or second screen.
+2. **Every prop is a serialized payload** that ships to the browser, is embedded in the HTML on first load, and re-ships on every partial reload. Over-fetching props is a performance tax *and* a data-leak risk — the client can read every prop you send. Prop hygiene is not optional.
+3. **Svelte owns a whole second state model** on the far side of the wire. Confusing "server state that happens to be in a prop" with "client state that belongs in `$state`" is the main source of bugs — stale UIs, double sources of truth, and `$effect`s that fight the server.
+4. **Svelte's one-component-per-file rule does not license fat scripts.** Runes work in `.svelte.ts` files. Complex client logic leaves the page and lives in a class. Shared client state is a context-scoped instance of that class, never a module-level singleton.
+
+The class-store pattern is how the client side stays as thin as the controller. The theory, the three scopes, and the SSR leak are in [`patterns-svelte-class-stores.md`](./patterns-svelte-class-stores.md). The rules below are what you do; that file is why.
 
 ---
 
 ## Backend Rules
 
-Controllers and Livewire components are Laravel entry points. They authorize the operation, validate submitted data, and delegate to the same domain services or Actions. Inertia writes use Laravel Form Requests. Livewire writes validate component fields or a Livewire Form object inside the component action.
+The backend layering is a clean Laravel app — services, Actions, Form Requests, policies, and the service-vs-action decision are all unchanged from any other Laravel frontend. What's specific to Inertia is only the **entry point**: a controller action that returns `Inertia::render(...)` instead of a Blade view or a JSON resource.
 
 ### Thin controllers (the entry point)
 
@@ -87,9 +89,9 @@ public function store(StoreProjectRequest $request, CreateProject $action): Redi
 
 Note the controller does **not** query ad hoc, authorize inline, or write to the database itself. It delegates reads to a service and the write to an action, and the `StoreProjectRequest` has already validated + authorized before the method body runs.
 
-### Form Requests for controller writes
+### Form Requests (validation + authorization live here)
 
-Use a Laravel Form Request to validate controller writes and check the relevant policy. Inertia exposes validation errors in Svelte as `errors` (see [Inertia forms](#forms-inertia-form--useform)).
+This is the real thing in an Inertia app — there's no client-side form object equivalent that the backend trusts. Every non-trivial write gets a Form Request that owns **both** validation and authorization. Validation errors are returned to Inertia automatically and surface in Svelte as `errors` (see [Forms](#forms-inertia-form--useform)).
 
 **Create it:** `php artisan make:request StoreProjectRequest`.
 
@@ -130,7 +132,7 @@ class StoreProjectRequest extends FormRequest
 - Cross-field or stateful checks go in the request's `after()` method (or `Rule::when(...)` for conditional rules), not in the controller.
 - Reuse a `rules()` array across store/update by extracting to a shared method or a base request when the sets overlap — one source of truth.
 
-When a Form Request and a Livewire Form object accept the same input, share the relevant rules in PHP. Both entry points call the same action with validated data.
+For sharing rules between a Form Request and any non-Inertia surface (an API endpoint, a command), extract the rules array to one place so validation never forks.
 
 ### Domain Service Classes
 
@@ -219,13 +221,20 @@ class OrderService
 }
 ```
 
-### JSON endpoints and other responses
+### When you still use a JSON API / traditional controller
 
-Use the shared Laravel controller conventions for APIs, webhooks, downloads, and standalone JSON requests. A first-party form can use its own Livewire action or Inertia controller route.
+Inertia serves your first-party screens. Keep plain JSON controllers (Eloquent API Resources) for surfaces Inertia doesn't render:
+
+- A JSON/API surface (mobile client, third-party integration)
+- Webhooks and OAuth callbacks
+- File downloads / streamed responses
+- Stateless endpoints polled by client code that isn't a page visit
+
+Those follow the standard thin-controller + Form Request rules unchanged.
 
 ### Testing (every seam is a test seam)
 
-- **Inertia feature tests** assert the controller response, page name, and props with Inertia's testing helpers:
+- **Feature tests** cover the controller → Inertia response contract. Assert the page and its props with Inertia's testing helpers rather than scraping HTML:
 
 ```php
 use Inertia\Testing\AssertableInertia as Assert;
@@ -243,8 +252,7 @@ $this->actingAs($user)
 ```
 
 - **Unit tests** cover services, actions, and policies directly — the pure business logic, no HTTP round-trip.
-- **Controller forms** exercise important Form Request rules through the HTTP route.
-- **Livewire forms** use `Livewire::test(...)` for successful submissions, validation errors, and refused actions. Verify household scope and the read-only advisor restriction on the save action itself. Use a route feature test for page access and any custom middleware that protects updates.
+- **Form Requests**: assert the rules that matter through a feature test hitting the route.
 - Choose the smallest test that protects the contract — don't boot Laravel for a calculation, don't mock away the thing you're actually verifying.
 
 Create with `php artisan make:test --pest {name}` (add `--unit` for unit tests); run with `php artisan test --compact --filter=...`.
@@ -253,7 +261,7 @@ Create with `php artisan make:test --pest {name}` (add `--unit` for unit tests);
 
 ## The Inertia Bridge (props, routing, reloads)
 
-For Svelte screens, a Laravel controller returns a page name and view data. Inertia serializes the props and updates the page on subsequent visits.
+There is no prop system you design — Inertia *is* the contract. A controller returns a page name and a prop array; Inertia serializes the props, renders the matching Svelte page, and on subsequent visits swaps only what changed.
 
 ### Routing
 
@@ -270,7 +278,7 @@ Route::inertia('settings/appearance', 'settings/Appearance')->name('appearance.e
 
 Page names map to files under `resources/js/pages/`. `projects/Index` → `resources/js/pages/projects/Index.svelte`. Match the casing the neighbouring pages already use.
 
-Use typed Wayfinder helpers for Svelte links. Inside the Inertia area, pass the helper to `<Link>`:
+From Svelte, **navigate with typed helpers, never string URLs**:
 
 ```svelte
 <script lang="ts">
@@ -282,11 +290,11 @@ Use typed Wayfinder helpers for Svelte links. Inside the Inertia area, pass the 
 <Link href={show(project.id)}>{project.name}</Link>
 ```
 
-`<Link>` performs an Inertia visit to another Inertia page. When the destination renders Blade or Livewire, use a plain anchor with the generated URL, such as `<a href={index().url}>` for a route that now serves Livewire. Wayfinder keeps both link styles tied to named Laravel routes.
+`<Link>` performs an Inertia visit (XHR + partial swap), not a full page load. Wayfinder helpers keep the URL, method, and params type-checked against the Laravel route.
 
 ### Shared data (auth user, flash, etc.)
 
-Shared props for Inertia pages come from `HandleInertiaRequests::share()`:
+Cross-cutting props every page needs come from `HandleInertiaRequests::share()`, not from each controller:
 
 ```php
 // app/Http/Middleware/HandleInertiaRequests.php
@@ -311,11 +319,11 @@ Read shared props anywhere with the Inertia `page` store. In Svelte 5, wrap the 
 </script>
 ```
 
-Keep `share()` lean and place page-specific data in that page's response.
+Keep `share()` lean — it ships on **every** request. Don't put per-page data here.
 
 ### Minimize what crosses the wire
 
-Every serialized prop is visible to the client. Initial visits receive the page props, and partial reloads can request a subset.
+Every prop is serialized into the initial HTML and re-sent on partial reloads, so **size matters and every field is visible to the client**.
 
 - Shape props with **Eloquent API Resources** or explicit arrays — never return a raw model with 30 columns when the card shows 3. Select only the columns the page renders (`->select(...)`, and `:id,name` on eager loads — always include the foreign key).
 - **Eager-load every relationship a prop touches** (`->with('author')`). Enable `Model::preventLazyLoading(! app()->isProduction())` in `AppServiceProvider::boot()` so it throws in dev instead of shipping.
@@ -372,125 +380,11 @@ The protocol already solves most "make it feel fast" problems — don't rebuild 
 
 ---
 
-## Blade, Livewire, and Alpine
-
-### Livewire forms
-
-Use `wire:submit="save"` for the form action and `wire:model` for ordinary inputs. Plain `wire:model` sends input values with the next action. Use `.live` when the server needs to respond during typing, such as a database search. For server validation on blur, use `.blur.live` with a field configured for live validation, such as a `#[Validate]` field.
-
-- Keep a small, one-off form on the component. Extract a `Livewire\Form` under `app/Livewire/Forms` when fields and rules benefit from grouping or are reused.
-- Authorize each write in the component action with the relevant policy or gate. Resolve the current user and household server-side. Earmark's HTTP advisor middleware checks request methods, so enforce the read-only role on the Livewire mutation itself and verify which custom middleware applies to updates.
-- Validate in the action before calling the domain service or Laravel Action. Pass only the validated fields it needs. Keep submitted values available for correction after validation errors. Reset after a successful inline create, or redirect with Laravel session flash when leaving the page.
-- Bind nested fields with `wire:model="form.name"` and show field errors with `@error('form.name')`. Scope save feedback with `wire:target="save"`.
-- Keep persisted values authoritative on the server. Local totals, undo history, and other Alpine state can provide instant feedback. When Alpine owns an editable draft, pass it to the Livewire action at the submit boundary and validate it there. Give each editable field one owner.
-
-This Livewire v4 example uses the same illustrative project action as the controller example above. Register the page inside the applicable authenticated route group:
-
-```php
-Route::livewire('/projects/create', \App\Livewire\CreateProject::class)
-    ->name('projects.create');
-```
-
-```php
-<?php // app/Livewire/Forms/ProjectForm.php
-
-namespace App\Livewire\Forms;
-
-use App\Enums\ProjectStatus;
-use Illuminate\Validation\Rule;
-use Livewire\Form;
-
-class ProjectForm extends Form
-{
-    public string $name = '';
-
-    public string $status = 'active';
-
-    /** @return array<string, mixed> */
-    protected function rules(): array
-    {
-        return [
-            'name' => ['required', 'string', 'max:255', Rule::unique('projects')],
-            'status' => ['required', Rule::enum(ProjectStatus::class)],
-        ];
-    }
-}
-```
-
-```php
-<?php // app/Livewire/CreateProject.php
-
-namespace App\Livewire;
-
-use App\Actions\Project\CreateProject as CreateProjectAction;
-use App\Livewire\Forms\ProjectForm;
-use App\Models\Project;
-use Illuminate\Contracts\View\View;
-use Illuminate\Support\Facades\Gate;
-use Livewire\Component;
-
-class CreateProject extends Component
-{
-    public ProjectForm $form;
-
-    public function save(CreateProjectAction $createProject): void
-    {
-        Gate::authorize('create', Project::class);
-
-        $createProject->handle($this->form->validate(), auth()->user());
-
-        session()->flash('status', __('Project created.'));
-        $this->redirectRoute('projects.index');
-    }
-
-    public function render(): View
-    {
-        return view('livewire.create-project');
-    }
-}
-```
-
-```blade
-{{-- resources/views/livewire/create-project.blade.php --}}
-<form wire:submit="save">
-    <label for="project-name">Name</label>
-    <input id="project-name" type="text" wire:model="form.name" required>
-
-    @error('form.name')
-        <p>{{ $message }}</p>
-    @enderror
-
-    <label for="project-status">Status</label>
-    <select id="project-status" wire:model="form.status">
-        @foreach (\App\Enums\ProjectStatus::cases() as $status)
-            <option value="{{ $status->value }}">{{ $status->name }}</option>
-        @endforeach
-    </select>
-
-    @error('form.status')
-        <p>{{ $message }}</p>
-    @enderror
-
-    <button type="submit">Create project</button>
-    <p role="status" wire:loading wire:target="save">Saving…</p>
-</form>
-```
-
-[Livewire forms](https://livewire.laravel.com/docs/4.x/forms) · [Input update timing](https://livewire.laravel.com/docs/4.x/wire-model#customizing-update-timing) · [Livewire security](https://livewire.laravel.com/docs/4.x/security#middleware)
-
-### Reusing a live preview
-
-Give the saved Blade view explicit props such as `:lines` and `:totals`. Give a live browser preview the editor's current draft through Alpine. For a list that can add, remove, and move rows, use a stable row ID in Alpine's `x-for`. Svelte's keyed `{#each}` does the same job. When a shared Blade preview keeps a JavaScript-free saved page, it can use Blade's `@foreach` for saved rows and Alpine's `x-for` for live rows. A Svelte preview can take the same props from an Inertia editor or an Inertia saved page.
-
-[Alpine keyed lists](https://alpinejs.dev/directives/for#keys) · [Svelte keyed lists](https://svelte.dev/docs/svelte/each#Keyed-each-blocks)
-
----
-
 ## Frontend / Svelte Rules
 
 This is the core of the boundary: **Inertia props are server-owned truth; Svelte `$state` is client-owned.** Choosing the wrong side is the main source of stale UIs (treating a prop as mutable) or untrustworthy state (keeping something client-side that the backend must validate).
 
-Use Svelte 5 runes in new Svelte code:
+Svelte 5 is required. All new code uses runes:
 
 | Don't | Do |
 |---|---|
@@ -523,15 +417,15 @@ Use **both, bridged**, when an interaction needs instant local feedback *and* mu
 
 `$state`, `$derived`, `$effect`, and `$inspect` work in `.svelte` *and* in `.svelte.ts`. That is the whole trick. A class field initialized with `$state` is the same reactive variable you'd write in a page script. The class is just a box.
 
-Pick the smallest scope that fits. Details and the mental model are in the [pattern doc](./frontend-state-patterns.md).
+Pick the smallest scope that fits. Details and the mental model are in the [pattern doc](./patterns-svelte-class-stores.md).
 
 | Scope | When | How |
 |---|---|---|
 | **Inline rune** | One or two fields, used only in this file | `let open = $state(false)` in the page/component script |
 | **Local class instance** | The script is getting fat — D3, multi-step UI, fake/async client work, a page that shouldn't share | `FooState.svelte.ts` + `const foo = new FooState()` in that page |
-| **Context store** | Descendants need the same instance across a component subtree | `setFooState()` in the nearest common ancestor. Use a persistent Inertia layout when the instance must survive Inertia visits. |
+| **Context store** | Two or more places in the tree must see the same instance (toasts, sidebar, command palette, a board shared by a header and a canvas) | `setFooState()` in a **persistent Inertia layout**; `getFooState()` in descendants |
 
-Create each mutable store inside its owning component tree so SSR requests get separate instances. Pass it as a prop to direct children or use context for a shared subtree. See [the SSR leak](./frontend-state-patterns.md#the-ssr-leak--never-export-a-module-level-instance).
+A fourth option — `export const foo = new FooState()` at module scope — is **forbidden**. It leaks across SSR requests. Context is the only legal way to share an instance. See [the SSR leak](./patterns-svelte-class-stores.md#the-ssr-leak--never-export-a-module-level-instance).
 
 Existing starter files (`theme.svelte.ts`, `twoFactorAuth.svelte.ts`, `currentUrl.svelte.ts`) are factory functions around module-level `$state`. Leave them. **New shared client state is a class + context.** Do not add another module-level `$state` singleton.
 
@@ -625,7 +519,7 @@ This instance is **page-local**. The board on `/projects` is not the board on `/
 
 ### Shared client state — context (the store)
 
-When descendants share the same client-only state, create it in their nearest common ancestor with `setContext` and read it below with `getContext`. A page can provide context to its editor and preview. A persistent Inertia layout is appropriate when the state should outlive an Inertia page visit. Use distinct keys where independent instances of the same type share a tree.
+When multiple components need the same *client-only* state, create the instance in a persistent Inertia layout with `setContext`, and read it in descendants with `getContext`. Key the context. Default key is fine for one store of that type; pass a different key when two independent instances must coexist in the same tree.
 
 ```ts
 // resources/js/lib/stores/toastState.svelte.ts
@@ -663,7 +557,7 @@ export const getToastState = (key = DEFAULT_KEY) => {
 ```
 
 ```svelte
-<!-- resources/js/layouts/AppLayout.svelte, the parent of authenticated Inertia pages -->
+<!-- resources/js/layouts/AppLayout.svelte — the parent of every authenticated page -->
 <script lang="ts">
     import { setToastState } from '@/lib/stores/toastState.svelte';
 
@@ -762,7 +656,7 @@ $effect(() => {
 });
 ```
 
-The existing `initializeFlashToast()` in `app.ts` shows how to register subscriptions at Inertia boot.
+The existing `initializeFlashToast()` in `app.ts` is the model for app-wide subscriptions that must run once at boot.
 
 - **Don't use `$effect` to sync derived state.** If you can write `$derived`, write `$derived`. Storing a derivable value in `$state` and keeping it in sync with `$effect` is the #1 source of state drift.
 - **Use `$effect` sparingly** — the same way you'd use `useEffect` sparingly. If a method can do the work at the call site (`sendMessage`, `select`), do it there.
@@ -778,16 +672,16 @@ The existing `initializeFlashToast()` in `app.ts` shows how to register subscrip
 
 ## Security Mandates
 
-Treat Inertia props and Livewire public state as browser-visible. Authorize protected reads and writes through Laravel.
+Inertia's one-way prop flow removes some footguns (you can't mutate server state by editing a prop), but adds one big one: **every prop is visible to the client.** Discipline:
 
 - **Never send a prop the user shouldn't see.** Props are embedded in the page HTML and readable in the browser. Shape reads with API Resources; omit internal columns, tokens, other users' data, and admin-only fields.
-- **Validate input and authorize each write.** Controller writes use a Form Request and the relevant policy or gate. Livewire actions apply the policy or gate and validate their fields or Form object on the server.
-- **Pass intended, validated fields to persistence.** Use `$request->validated()`, `$this->form->validate()`, or an explicit selection from the validated data. Keep Eloquent's mass-assignment protection in place.
+- **Validate and authorize in the Form Request / policy, every time.** `authorize()` gates permission; `rules()` gates shape. Middleware only proves "is logged in." Validation is not authorization — you need both.
+- **Never mass-assign request input.** Pass `$request->validated()` (or an explicit array) to the model, never `$request->all()` — and every model defines `$fillable` (never `$guarded = []` on anything that takes user input).
 - **Treat all submitted form values as untrusted.** Client-side HTML validation is UX only; the server rules run regardless.
-- **Authorize page reads.** Check the resource and household before rendering protected state in an Inertia response, Blade page, or Livewire component.
+- **Authorize page reads too**, not just writes — a `show`/`edit` controller must check the policy before rendering, or you'll ship another user's record as a prop.
 - **Rate-limit auth and sensitive routes** with `throttle` middleware.
 - **Encrypt secrets at rest**: tokens/API keys use the `encrypted` cast and sit in the model's `$hidden` array so they never serialize into a prop.
-- Keep Laravel's web CSRF middleware. Inertia and Livewire handle their own request tokens. A traditional Blade POST form includes `@csrf`.
+- CSRF is handled by Inertia's HTTP client automatically — it sends the `XSRF-TOKEN` cookie back as the `X-XSRF-TOKEN` header. Don't add `@csrf` to Inertia forms, and don't disable the protection.
 - **A class store is not a trust boundary.** Anything it holds can be edited in the browser. Never put a price, an ownership id, or a permission flag in `$state` and treat it as authoritative on the next request.
 
 ---
@@ -796,17 +690,17 @@ Treat Inertia props and Livewire public state as browser-visible. Authorize prot
 
 | What you're deciding | Answer |
 |---|---|
-| Which frontend fits? | Blade for read-only HTML, Livewire for routine server-driven forms and tables, Alpine for local behavior, Svelte + Inertia for substantial browser-owned workflows. |
-| Where does routing live? | Laravel (`routes/*.php`). A Blade controller route, `Route::livewire()`, or an Inertia controller route renders the page. |
-| How do I navigate across frontends? | Use ordinary links to named Laravel routes. Use Wayfinder on the Svelte side and `route()` on the Blade side. |
-| Where does auth, validation, and data fetching live? | Laravel policies, server-side validation, and services. |
-| Where does business logic live? | Domain services and Laravel Actions shared by controllers and Livewire components. |
-| Where does a form validate and authorize? | Inertia uses a Form Request and policy. A Livewire action authorizes and validates its component fields or `Livewire\Form`. |
+| Where does routing live? | Laravel (`routes/*.php`). Resourceful controllers; `Route::inertia()` for logic-free pages. Not SvelteKit file routes. |
+| How do I link/navigate in Svelte? | Wayfinder helpers (`@/routes/*`, `@/actions/*`) inside `<Link>` / `router` — never string URLs. |
+| Where does auth, validation, data fetching live? | Laravel — controllers delegate to policies, Form Requests, services. |
+| Where does business logic live? | Domain service classes; Laravel Actions for bespoke cross-cutting tasks. |
+| What is the page entry point? | A thin controller returning `Inertia::render('Page', $props)`. |
+| Where does form validation + authorization live? | A Form Request (`rules()` + `authorize()`). |
 | How do props reach Svelte? | Serialized by Inertia; per-page from the controller, cross-cutting from `HandleInertiaRequests::share()`. Read with `page.props` inside `$derived`. |
 | Is this state a prop or `$state`? | Server-meaningful / persisted / validated → Inertia prop (changed by visiting a route). Ephemeral / presentational / instant → `$state`. Bridge via a form submit or optimistic update when it's both. |
-| How do I change server state? | Submit a Livewire action or post to a Laravel route from Inertia. Refresh the browser view from the server result. |
-| Inline `$state`, local class, or context? | Start inline, extract complex local behavior to a `.svelte.ts` class, and use context when descendants need one instance. Put cross-page state in a persistent Inertia layout. |
-| Where should a shared Svelte store be instantiated? | In its owning component or layout. A module-level instance can leak across SSR requests. |
+| How do I change server state? | Submit a form or `router` visit to a route; the fresh prop returns. Never mutate a prop in place. |
+| Inline `$state`, local class, or context? | One or two local fields → inline. Fat script, still page-local → `new` a class in `.svelte.ts`. Shared across the tree → `set*` in a persistent layout, `get*` in descendants. |
+| Can I `export const store = new FooState()`? | No. SSR leak. Context only. |
 | When do I extract a `.svelte.ts` class? | When client-only logic is complex enough to clutter the `<script>`. |
 | Context vs Inertia shared props? | Context = client-originated shared state. Shared props (`page.props`) = server-originated shared state (auth, flash). |
 | A prop is slow to compute — what do I do? | `Inertia::defer()` + a `<Deferred>`/`<WhenVisible>` skeleton; partial reloads (`only`) for re-fetches; `Concurrency::run()` for parallel independent reads. |
@@ -814,28 +708,22 @@ Treat Inertia props and Livewire public state as browser-visible. Authorize prot
 | A prop bag loops over relations — how do I avoid N+1? | Eager-load with `with()` / `withCount()`, select only needed columns, and turn on `preventLazyLoading` in dev. |
 | I need a request that doesn't swap the page | `useHttp` (JSON endpoint), not `useForm`/`<Form>`. |
 | Make navigation feel instant | `<Link prefetch>`, instant visits, or optimistic updates — not a hand-rolled loading flag in a class store. |
-| When do I reach for a plain controller response? | Use Blade views for server-rendered pages and JSON for API or standalone data requests. Use the appropriate response for webhooks and downloads. |
-| How do I test a page? | Use route feature tests for access, `assertInertia` for Inertia responses, and Livewire component tests for form actions. Test shared domain behavior in services, actions, or policies. |
+| When do I reach for a plain JSON controller? | Non-Inertia surfaces only: API, webhooks, downloads. |
+| How do I test a page? | Feature test + `assertInertia` on component/props; unit-test services/actions/policies directly. Pest. |
 
 ---
 
 ## File Structure Reference
 
-The Livewire entries illustrate where code goes when a feature adopts it.
-
 ```
 app/
   Http/
-    Controllers/               # Thin Laravel entry points for Blade and Inertia
+    Controllers/               # Thin entry points returning Inertia::render(...)
       ProjectController.php
     Requests/                  # Form Requests (validation + authorization)
       StoreProjectRequest.php
     Middleware/
-      HandleInertiaRequests.php # Shared Inertia props (auth, flash, sidebar)
-  Livewire/
-    CreateProject.php          # Livewire component (when adopted)
-    Forms/
-      ProjectForm.php          # Livewire form fields and validation
+      HandleInertiaRequests.php # Shared props (auth, flash, sidebar)
   Actions/                     # lorisleiva/laravel-actions (bespoke tasks)
     Project/
       ArchiveCompletedProjects.php
@@ -846,10 +734,6 @@ app/
     ProjectPolicy.php
 
 resources/
-  views/
-    app.blade.php              # Inertia root view
-    layouts/                   # Blade / Livewire layouts when adopted
-    livewire/                  # Views for class-based Livewire components
   js/
     app.ts                     # createInertiaApp: layout resolver, boot theme/flash
     pages/                     # One file per Inertia::render('...') page
@@ -891,8 +775,7 @@ routes/
 
 ## Common Pitfalls
 
-- Sending an Inertia visit to a Blade or Livewire page. Use an ordinary link at the route boundary.
-- Assuming a Livewire action inherits the controller's Form Request or that an initial page access check authorizes later writes.
+- Using a plain `<a>` (or `<form>`) instead of `<Link>` / `<Form>` — it triggers a full reload and drops out of the SPA.
 - Rendering a deferred / `WhenVisible` prop without handling its `undefined` state and skeleton first.
 - Mutating a prop object in Svelte and expecting it to persist — props are server-owned; change them via a visit.
 - Building a prop bag over lazy relations (N+1) — eager-load first.
@@ -911,8 +794,12 @@ routes/
 
 ## Key Mental Model
 
-1. **Laravel owns the saved state** and shares policies, services, and Actions across UI entry points.
-2. **Blade renders saved data. Livewire handles server-driven interactions.** Alpine handles local interactions on those screens.
-3. **Svelte + Inertia fits browser-heavy screens.** Inertia delivers Laravel data to the page, and Svelte owns the editable local draft.
-4. **Every write is authorized and validated server-side.** Use the relevant policy and a Form Request, component rules, or a Livewire Form object.
-5. **Scope client state to the screen that owns it.** Lift shared state to the nearest common ancestor and use a persistent Inertia layout only for state that lives across its visits.
+1. **Laravel is the brain** — routing, auth, validation, business logic, data. Svelte never becomes a second backend.
+2. **Controllers are thin dispatchers** — they authorize, gather props (delegating to services), and `render` or `redirect`. Logic does not accumulate here even though nothing stops it.
+3. **Services hold domain logic, Actions hold bespoke operations** — identical to any clean Laravel app; kept behind seams you can test and reuse.
+4. **Form Requests own validation + authorization** — the two gates every write must pass; validation is not authorization.
+5. **Inertia props are server-owned truth, Svelte `$state` is client-owned** — you change server state by visiting a route and receiving a fresh prop, never by mutating a prop. Ephemeral UI state lives in runes and never crosses the wire as authority.
+6. **The class is the box; the rune is the reactivity.** `$state` on a class field is the same primitive as `$state` in a page script. Extract when the script gets fat. Share with context, never with a module-level `new`.
+7. **Svelte is a tree.** Persistent Inertia layouts are parents; pages and components are children. `set*` at the parent, `get*` at the descendants. That is the store.
+8. **The wire is a cost and a window** — every prop is serialized to the browser and visible there. Send the minimum, shape it with Resources, defer the slow parts, and never leak what the user shouldn't see.
+9. **The boundary works for you — so lean into it** — let Wayfinder type your routes, let Form Requests guard the seam, let runes own the client, and keep each side doing only its job.
