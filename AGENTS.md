@@ -1,3 +1,7 @@
+# Earmark branch workflow
+
+Work directly on `main` for this project. Create a separate branch or worktree only when the user explicitly requests one.
+
 <laravel-boost-guidelines>
 === foundation rules ===
 
