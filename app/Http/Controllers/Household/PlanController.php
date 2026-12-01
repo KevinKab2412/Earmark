@@ -16,9 +16,11 @@ use App\Http\Requests\Household\StoreCategoryGroupRequest;
 use App\Http\Requests\Household\StoreCategoryRequest;
 use App\Models\Category;
 use App\Models\CategoryGroup;
+use App\Models\Transaction;
 use App\Services\CategoryBudgetService;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -125,6 +127,57 @@ class PlanController extends Controller
                 ->orderBy('name')
                 ->get(['id', 'name', 'direction']),
             'defaults' => ['apply_to_future_months' => true],
+        ]);
+    }
+
+    public function showCategory(Request $request, string $category): Response
+    {
+        $household = $this->household($request);
+        $category = $household->categories()->with('group')->findOrFail($category);
+        $cursor = $this->cursor($request);
+        $previous = $cursor->subMonth();
+        $next = $cursor->addMonth();
+        $categorySplits = fn ($query) => $query->where('category_id', $category->id);
+        $transactions = Transaction::query()
+            ->where('household_id', $household->id)
+            ->where('date', '>=', $cursor->toDateString())
+            ->where('date', '<', $next->toDateString())
+            ->when($category->direction !== 'transfer', fn (Builder $query) => $query->whereNull('transfer_pair_id'))
+            ->where(function (Builder $query) use ($category, $categorySplits): void {
+                $query->where(fn (Builder $direct) => $direct->where('category_id', $category->id)->where('is_split', false))
+                    ->orWhereHas('splits', $categorySplits);
+            })
+            ->with('account:id,name')
+            ->withSum(['splits as category_split_amount' => $categorySplits], 'amount')
+            ->orderByDesc('date')
+            ->orderByDesc('id')
+            ->paginate(50)
+            ->withQueryString()
+            ->through(fn (Transaction $transaction): array => [
+                'id' => $transaction->id,
+                'date' => $transaction->date->toDateString(),
+                'payee' => $transaction->payee,
+                'account' => $transaction->account?->name,
+                'amount' => Money::format((int) ($transaction->category_split_amount ?? $transaction->amount)),
+                'split' => $transaction->category_split_amount !== null,
+            ]);
+
+        $summary = $category->isBudgetable()
+            ? $this->budget->summaryForMonth($category, $cursor->year, $cursor->month)
+            : null;
+
+        return Inertia::render('household/BudgetCategory', [
+            'category' => $category->only(['id', 'name', 'icon']),
+            'period' => ['year' => $cursor->year, 'month' => $cursor->month],
+            'monthLabel' => $cursor->format('F Y'),
+            'previous' => $previous->year >= 2000 ? ['year' => $previous->year, 'month' => $previous->month] : null,
+            'next' => $next->year <= 2100 ? ['year' => $next->year, 'month' => $next->month] : null,
+            'budget' => $summary === null ? null : [
+                'planned' => Money::format($summary['planned_amount']),
+                'activity' => Money::format($summary['activity']),
+                'available' => Money::format($summary['available']),
+            ],
+            'transactions' => $transactions,
         ]);
     }
 

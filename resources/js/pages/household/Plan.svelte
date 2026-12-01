@@ -24,6 +24,7 @@
     import { toUrl } from '@/lib/utils';
     import { index as planIndex } from '@/routes/household/plan';
     import { exportMethod as planExport } from '@/routes/household/plan';
+    import { show as showCategory } from '@/routes/household/plan/categories';
     import type { PlanToolbar } from '@/types';
 
     type Category = {
@@ -543,12 +544,12 @@
                                 {#each visibleCategories as category (category.id)}
                     <div class="{planRow} border-b border-border/60 bg-card py-1.5 last:border-b-0" data-test="category-budget-row">
                                         <div class="col-start-1 row-start-1 min-w-0">
-                                            <div class="flex items-center gap-2">
+                                            <Link href={showCategory(category.id, { query: { year, month } }).url} class="flex w-fit max-w-full items-center gap-2 rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-ring">
                                                 {#if category.icon}
                                                     <span aria-hidden="true" class="shrink-0">{category.icon}</span>
                                                 {/if}
-                                                <p class="truncate font-medium">{category.name}</p>
-                                            </div>
+                                                <span class="truncate font-medium">{category.name}</span>
+                                            </Link>
                                             {#if category.carryover_cents !== 0}
                                                 <p class="text-xs text-muted-foreground">Carryover {category.carryover}</p>
                                             {/if}
@@ -715,77 +716,67 @@
     </div>
 {/if}
 
-{#if moveOpen}
-    <div
-        class="fixed inset-x-0 bottom-0 z-40 flex h-auto min-h-[min(560px,calc(100dvh-16px))] max-h-[calc(100dvh-16px)] w-full flex-col overflow-y-auto rounded-t-[24px] border bg-background px-6 pt-6 pb-8 shadow-2xl md:inset-y-6 md:right-[56px] md:left-auto md:h-[758px] md:min-h-[600px] md:max-h-[calc(100vh-48px)] md:w-[calc(100vw-48px)] md:max-w-[610px] md:rounded-[20px] md:px-8 md:pt-7 md:pb-8"
-        role="dialog"
-        tabindex="-1"
-        aria-modal="false"
-        aria-labelledby="move-budget-title"
-        data-test="move-budget"
-    >
-        <div class="flex items-center justify-between border-b pb-5">
-            <h2 id="move-budget-title" class="text-2xl font-semibold md:text-[30px]">Move Budget</h2>
-            <button type="button" class="rounded-full p-2 text-muted-foreground hover:bg-muted" aria-label="Close move budget" onclick={() => (moveOpen = false)}>×</button>
+<Dialog bind:open={moveOpen}>
+    <DialogContent class="max-w-sm" aria-labelledby="move-budget-title" data-test="move-budget">
+        <div class="flex items-center justify-between gap-3">
+            <h2 id="move-budget-title" class="text-lg font-semibold">Move Budget</h2>
+            <button type="button" class="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted" aria-label="Close move budget" onclick={() => (moveOpen = false)}>×</button>
         </div>
-        <form class="flex min-h-0 flex-1 flex-col pt-7 md:pt-9" onsubmit={(event) => { event.preventDefault(); if (moveReady) moveFunds(); }}>
+        <form class="mt-3 space-y-3" onsubmit={(event) => { event.preventDefault(); if (moveReady) moveFunds(); }}>
             <input type="hidden" name="year" value={year} />
             <input type="hidden" name="month" value={month} />
-            <div class="space-y-7 md:space-y-8">
-                {@render moveCategoryPicker('from_category_id', 'From')}
-                {@render moveCategoryPicker('to_category_id', 'To')}
-                <div class="grid gap-4">
-                    <Label for="move-amount" class="text-lg font-semibold md:text-[22px]">Amount</Label>
-                    <div class="relative">
-                        <span class="pointer-events-none absolute top-1/2 left-6 -translate-y-1/2 text-2xl">$</span>
-                        <Input id="move-amount" type="number" min="0" step="0.01" bind:value={moveForm.amount} class="h-[72px] rounded-[16px] border-input pl-12 text-2xl shadow-none" />
-                    </div>
-                    <InputError message={moveErrors.amount} />
+            {@render moveCategoryPicker('from_category_id', 'From')}
+            {@render moveCategoryPicker('to_category_id', 'To')}
+            <div class="grid gap-1.5">
+                <Label for="move-amount">Amount</Label>
+                <div class="relative">
+                    <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm">$</span>
+                    <Input id="move-amount" type="number" min="0" step="0.01" bind:value={moveForm.amount} class="pl-7" />
                 </div>
+                <InputError message={moveErrors.amount} />
             </div>
-            <div class="mt-auto flex flex-col gap-3 pt-7 md:pt-12">
-                {#if moveMemoOpen}
-                    <div class="grid gap-2">
-                        <Label for="move-memo">Memo</Label>
-                        <Input id="move-memo" bind:value={moveForm.memo} />
-                        <InputError message={moveErrors.memo} />
-                    </div>
-                {:else}
-                    <button type="button" class="self-start text-sm font-medium text-muted-foreground underline-offset-4 hover:underline" onclick={() => (moveMemoOpen = true)} data-test="add-move-memo">Add a note</button>
-                {/if}
-                <div class="flex justify-end">
-                    <Button type="submit" class="h-14 rounded-xl bg-primary px-8 text-lg font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50 md:h-[74px] md:px-9 md:text-2xl" disabled={!moveReady} data-test="submit-move-money">Save</Button>
+            {#if moveMemoOpen}
+                <div class="grid gap-1.5">
+                    <Label for="move-memo">Memo</Label>
+                    <Input id="move-memo" bind:value={moveForm.memo} />
+                    <InputError message={moveErrors.memo} />
                 </div>
+            {/if}
+            <div class="flex items-center justify-between gap-3 pt-1">
+                {#if !moveMemoOpen}
+                    <button type="button" class="text-sm font-medium text-muted-foreground underline-offset-4 hover:underline" onclick={() => (moveMemoOpen = true)} data-test="add-move-memo">Add a note</button>
+                {/if}
+                <Button type="submit" class="ml-auto" disabled={!moveReady} data-test="submit-move-money">Save</Button>
             </div>
         </form>
-    </div>
-{/if}
+    </DialogContent>
+</Dialog>
 
 {#snippet moveCategoryPicker(field: MoveCategoryField, fieldLabel: string)}
     {@const fieldKey = field === 'from_category_id' ? 'from' : 'to'}
     {@const selectedCategory = selectedMoveCategory(field)}
-    <div class="grid gap-4">
-        <Label for={`move-${fieldKey}-picker`} class="text-lg font-semibold md:text-[22px]">{fieldLabel}</Label>
-        <div class="relative">
+    <div class="grid gap-1.5">
+        <Label for={`move-${fieldKey}-picker`}>{fieldLabel}</Label>
+        <div class="grid gap-1">
             <button
                 id={`move-${fieldKey}-picker`}
                 type="button"
-                class="flex h-[74px] w-full items-center gap-4 rounded-[16px] border border-input bg-background px-5 text-left shadow-none hover:bg-muted/30 md:px-6"
+                class="flex min-h-9 w-full items-center gap-2 rounded-md border border-input bg-background px-2.5 text-left hover:bg-muted/30"
                 aria-haspopup="listbox"
                 aria-expanded={movePicker === field}
                 aria-controls={`move-${fieldKey}-options`}
                 data-test={`move-${fieldKey}-picker`}
                 onclick={() => toggleMovePicker(field)}
             >
-                <span class="grid size-9 shrink-0 place-items-center text-[26px]" aria-hidden="true">{selectedCategory?.icon ?? ''}</span>
-                <span class="min-w-0 flex-1 truncate text-lg font-medium md:text-2xl">{selectedCategory?.name ?? 'Choose a category'}</span>
+                <span class="shrink-0 text-base" aria-hidden="true">{selectedCategory?.icon ?? ''}</span>
+                <span class="min-w-0 flex-1 truncate text-sm font-medium">{selectedCategory?.name ?? 'Choose a category'}</span>
                 {#if selectedCategory}
-                    <span class="shrink-0 text-sm font-medium tabular-nums md:text-xl {balanceClass(selectedCategory.id)}">{formatCents(selectedCategory.available_cents)} left</span>
+                    <span class="shrink-0 text-xs font-medium tabular-nums {balanceClass(selectedCategory.id)}">{formatCents(selectedCategory.available_cents)} left</span>
                 {/if}
-                <ChevronDown class="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <ChevronDown class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             </button>
             {#if movePicker === field}
-                <div id={`move-${fieldKey}-options`} class="absolute top-[calc(100%+8px)] right-0 left-0 z-10 max-h-72 overflow-y-auto rounded-xl border bg-background p-2 shadow-xl" role="listbox" aria-label={`${fieldLabel} categories`}>
+                <div id={`move-${fieldKey}-options`} class="max-h-36 overflow-y-auto overscroll-contain rounded-md border bg-background p-1" role="listbox" aria-label={`${fieldLabel} categories`}>
                     {#each groups as group (group.id)}
                         {@const choices = group.categories.filter((category) => category.budgetable)}
                         {#if choices.length > 0}
@@ -796,13 +787,13 @@
                                         type="button"
                                         role="option"
                                         aria-selected={moveForm[field] === category.id}
-                                        class="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted"
+                                        class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-muted"
                                         data-test={`move-${fieldKey}-option-${category.id}`}
                                         onclick={() => chooseMoveCategory(field, category.id)}
                                     >
-                                        <span class="grid size-8 shrink-0 place-items-center text-xl" aria-hidden="true">{category.icon ?? ''}</span>
+                                        <span class="shrink-0 text-base" aria-hidden="true">{category.icon ?? ''}</span>
                                         <span class="min-w-0 flex-1 truncate font-medium">{category.name}</span>
-                                        <span class="shrink-0 text-sm tabular-nums {balanceClass(category.id)}">{formatCents(category.available_cents)} left</span>
+                                        <span class="shrink-0 text-xs tabular-nums {balanceClass(category.id)}">{formatCents(category.available_cents)} left</span>
                                     </button>
                                 {/each}
                             </div>

@@ -46,6 +46,7 @@ Route::middleware(['auth', 'verified', EnsureAdvisorReadOnly::class])->group(fun
 
     Route::get('/household/plan', [PlanController::class, 'index'])->name('household.plan.index');
     Route::get('/household/plan/export', [PlanController::class, 'export'])->name('household.plan.export');
+    Route::get('/household/plan/categories/{category}', [PlanController::class, 'showCategory'])->name('household.plan.categories.show');
     Route::post('/household/plan/categories', [PlanController::class, 'storeCategory'])->name('household.plan.categories.store');
     Route::post('/household/plan/groups', [PlanController::class, 'storeGroup'])->name('household.plan.groups.store');
     Route::post('/household/plan/categories/{category}/budget', [PlanController::class, 'setCategoryBudget'])->name('household.plan.categories.budget');

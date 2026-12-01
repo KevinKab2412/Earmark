@@ -1,10 +1,14 @@
 <?php
 
+use App\Models\Account;
 use App\Models\Category;
 use App\Models\CategoryBudgetMove;
 use App\Models\CategoryBudgetPlan;
+use App\Models\Transaction;
+use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\CategoryBudgetService;
+use Inertia\Testing\AssertableInertia as Assert;
 
 test('a user can move planned funds from one category to another', function () {
     $user = User::factory()->create();
@@ -186,4 +190,65 @@ test('a category cannot receive a move from itself or another household', functi
             'month' => now()->month,
         ])
         ->assertSessionHasErrors('to_category_id');
+});
+
+test('category detail shows only the selected month and the category share of a split', function () {
+    $this->travelTo('2026-11-01 12:00:00');
+
+    $user = User::factory()->create();
+    $household = $user->household();
+    $groceries = $household->categories()->where('name', 'Groceries')->firstOrFail();
+    $restaurants = $household->categories()->where('name', 'Restaurants')->firstOrFail();
+    $account = Account::factory()->create(['household_id' => $household->id]);
+    $transactions = Transaction::factory()->state([
+        'household_id' => $household->id,
+        'account_id' => $account->id,
+        'created_by_user_id' => $user->id,
+        'category_id' => $groceries->id,
+    ]);
+
+    $december = $transactions->create(['date' => '2026-12-01', 'payee' => 'December shop']);
+    $november = $transactions->create(['date' => '2026-11-01', 'payee' => 'November shop', 'amount' => -3500]);
+    $split = $transactions->create([
+        'date' => '2026-11-30', 'payee' => 'Warehouse', 'category_id' => null, 'is_split' => true, 'amount' => -5000,
+    ]);
+    foreach ([[$groceries, -1200], [$groceries, -800], [$restaurants, -3000]] as [$category, $amount]) {
+        TransactionSplit::factory()->create([
+            'transaction_id' => $split->id, 'category_id' => $category->id, 'amount' => $amount,
+        ]);
+    }
+    $transactions->create(['date' => '2026-11-20', 'category_id' => $restaurants->id]);
+    $route = ['category' => $groceries->id, 'year' => 2026];
+
+    $this->actingAs($user)
+        ->get(route('household.plan.categories.show', [...$route, 'month' => 11]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('household/BudgetCategory')
+            ->where('category.name', 'Groceries')
+            ->where('monthLabel', 'November 2026')
+            ->where('budget.activity', '-$55.00')
+            ->has('transactions.data', 2)
+            ->where('transactions.data.0.id', $split->id)
+            ->where('transactions.data.0.amount', '-$20.00')
+            ->where('transactions.data.0.split', true)
+            ->where('transactions.data.1.id', $november->id));
+
+    $this->get(route('household.plan.categories.show', [...$route, 'month' => 12]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('next.year', 2027)
+            ->where('next.month', 1)
+            ->has('transactions.data', 1)
+            ->where('transactions.data.0.id', $december->id));
+
+    $this->get(route('household.plan.categories.show', [...$route, 'month' => 13]))->assertNotFound();
+});
+
+test('category detail is limited to the signed-in household', function () {
+    $user = User::factory()->create();
+    $otherHousehold = User::factory()->create()->household();
+    $category = $otherHousehold->categories()->firstOrFail();
+
+    $this->actingAs($user)
+        ->get(route('household.plan.categories.show', ['category' => $category->id]))
+        ->assertNotFound();
 });

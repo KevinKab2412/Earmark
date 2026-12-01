@@ -43,7 +43,7 @@ class CategoryBudgetService
             ->get(['effective_month', 'enabled']);
 
         $startDate = $startingMonth->toDateString();
-        $endDate = $targetMonth->endOfMonth()->toDateString();
+        $nextMonth = $targetMonth->addMonth()->toDateString();
         $monthlyActivity = [];
 
         Transaction::query()
@@ -51,7 +51,8 @@ class CategoryBudgetService
             ->where('category_id', $category->id)
             ->where('is_split', false)
             ->whereNull('transfer_pair_id')
-            ->whereBetween('date', [$startDate, $endDate])
+            ->where('date', '>=', $startDate)
+            ->where('date', '<', $nextMonth)
             ->get(['date', 'amount'])
             ->each(function (Transaction $transaction) use (&$monthlyActivity): void {
                 $monthKey = CarbonImmutable::parse($transaction->date)->format('Y-m');
@@ -60,10 +61,11 @@ class CategoryBudgetService
 
         TransactionSplit::query()
             ->where('category_id', $category->id)
-            ->whereHas('transaction', function ($query) use ($category, $startDate, $endDate): void {
+            ->whereHas('transaction', function ($query) use ($category, $startDate, $nextMonth): void {
                 $query->where('household_id', $category->household_id)
                     ->whereNull('transfer_pair_id')
-                    ->whereBetween('date', [$startDate, $endDate]);
+                    ->where('date', '>=', $startDate)
+                    ->where('date', '<', $nextMonth);
             })
             ->with('transaction:id,date')
             ->get(['transaction_id', 'amount'])

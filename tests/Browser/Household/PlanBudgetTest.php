@@ -97,16 +97,18 @@ it('keeps the move budget panel inside phone and tablet viewports', function () 
         ->assertNoJavaScriptErrors()
         ->assertScreenshotMatches(false);
 
-    foreach ([[390, 844], [768, 1024], [1440, 1000], [1762, 1014]] as [$width, $height]) {
+    foreach ([[320, 420], [390, 844], [768, 1024], [1440, 1000], [1762, 1014]] as [$width, $height]) {
         $page->resize($width, $height);
-        $geometry = $page->script('JSON.stringify({left: document.querySelector("[data-test=move-budget]").getBoundingClientRect().left, right: document.querySelector("[data-test=move-budget]").getBoundingClientRect().right, top: document.querySelector("[data-test=move-budget]").getBoundingClientRect().top, bottom: document.querySelector("[data-test=move-budget]").getBoundingClientRect().bottom, width: window.innerWidth, height: window.innerHeight})');
+        $geometry = $page->script('JSON.stringify({left: document.querySelector("[data-test=move-budget]").getBoundingClientRect().left, right: document.querySelector("[data-test=move-budget]").getBoundingClientRect().right, top: document.querySelector("[data-test=move-budget]").getBoundingClientRect().top, bottom: document.querySelector("[data-test=move-budget]").getBoundingClientRect().bottom, width: window.innerWidth, height: window.innerHeight, panelWidth: document.querySelector("[data-test=move-budget]").offsetWidth, panelHeight: document.querySelector("[data-test=move-budget]").offsetHeight})');
         $metrics = is_string($geometry) ? json_decode($geometry, true) : null;
 
         expect($metrics)->toBeArray()
             ->and($metrics['left'])->toBeGreaterThanOrEqual(0)
             ->and($metrics['right'])->toBeLessThanOrEqual($metrics['width'])
             ->and($metrics['top'])->toBeGreaterThanOrEqual(0)
-            ->and($metrics['bottom'])->toBeLessThanOrEqual($metrics['height']);
+            ->and($metrics['bottom'])->toBeLessThanOrEqual($metrics['height'])
+            ->and($metrics['panelWidth'])->toBeLessThanOrEqual(384)
+            ->and($metrics['panelHeight'])->toBeLessThan(400);
     }
 });
 
@@ -141,4 +143,63 @@ it('moves budget from an income category to an expense category', function () {
     expect($move->from_category_id)->toBe($income->id)
         ->and($move->to_category_id)->toBe($expense->id)
         ->and($move->amount)->toBe(5000);
+});
+
+it('opens a category in the budget month and changes the transactions with the month', function () {
+    $user = actingAsOwner();
+    $household = $user->household();
+    $category = $household->categories()->where('name', 'Groceries')->firstOrFail();
+    $account = Account::factory()->create(['household_id' => $household->id]);
+    $transactions = Transaction::factory()->state([
+        'household_id' => $household->id,
+        'account_id' => $account->id,
+        'category_id' => $category->id,
+        'created_by_user_id' => $user->id,
+    ]);
+    $transactions->create(['date' => now()->startOfMonth(), 'payee' => 'This month shop', 'amount' => -1234]);
+    $previous = now()->startOfMonth()->subMonth();
+    $transactions->create(['date' => $previous, 'payee' => 'Last month shop', 'amount' => -4567]);
+
+    visit('/household/plan?'.http_build_query(['year' => now()->year, 'month' => now()->month]))
+        ->resize(390, 844)
+        ->click('a[href*="/household/plan/categories/'.$category->id.'"]')
+        ->waitForText('This month shop')
+        ->assertSeeIn('#budget-category-name', 'Groceries')
+        ->assertSee(now()->format('F Y'))
+        ->assertSee('This month shop')
+        ->assertDontSee('Last month shop')
+        ->click('[aria-label="Previous month"]')
+        ->waitForText('Last month shop')
+        ->assertSee($previous->format('F Y'))
+        ->assertSee('Last month shop')
+        ->assertDontSee('This month shop')
+        ->click('[aria-label="Next month"]')
+        ->assertSee('This month shop')
+        ->assertNoJavaScriptErrors();
+});
+
+it('keeps a long budget form usable in a short phone viewport', function () {
+    actingAsOwner();
+
+    $page = visit('/household/plan')
+        ->resize(320, 350)
+        ->click('button:visible:has-text("Add category")')
+        ->assertSee('Add a category')
+        ->assertNoJavaScriptErrors();
+
+    $geometry = $page->script('JSON.stringify((() => {
+        const dialog = document.querySelector("[role=dialog]");
+        const bounds = dialog.getBoundingClientRect();
+        return { top: bounds.top, bottom: bounds.bottom, left: bounds.left, right: bounds.right,
+            width: innerWidth, height: innerHeight, scrollable: dialog.scrollHeight > dialog.clientHeight };
+    })())');
+    $metrics = json_decode($geometry, true);
+
+    expect($metrics['top'])->toBeGreaterThan(0)
+        ->and($metrics['bottom'])->toBeLessThan($metrics['height'])
+        ->and($metrics['left'])->toBeGreaterThan(0)
+        ->and($metrics['right'])->toBeLessThan($metrics['width'])
+        ->and($metrics['scrollable'])->toBeTrue();
+
+    $page->click('[role=dialog] button:has-text("Cancel")')->assertDontSee('Add a category');
 });
