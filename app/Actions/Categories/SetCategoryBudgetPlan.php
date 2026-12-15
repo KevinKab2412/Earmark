@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\CategoryBudgetService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class SetCategoryBudgetPlan
 {
@@ -17,9 +18,14 @@ class SetCategoryBudgetPlan
     {
         $effectiveMonth = CarbonImmutable::createFromDate($year, $month, 1)->startOfMonth();
         $effectiveDate = $effectiveMonth->toDateString();
-        $previousAmount = $this->budget->planForMonth($category, $year, $month);
+        DB::transaction(function () use ($category, $amount, $year, $month, $effectiveMonth, $effectiveDate, $applyToFutureMonths, $user): void {
+            if ($this->budget->wouldWorsenIncomeForecastShortfall($category, $amount, $year, $month, $applyToFutureMonths)) {
+                throw ValidationException::withMessages([
+                    'amount' => __('This amount would allocate more than the expected income forecast. Increase expected income or reduce another expense plan.'),
+                ]);
+            }
 
-        DB::transaction(function () use ($category, $amount, $effectiveMonth, $effectiveDate, $previousAmount, $applyToFutureMonths, $user): void {
+            $previousAmount = $this->budget->planForMonth($category, $year, $month);
             $plans = $category->budgetPlans();
 
             if ($applyToFutureMonths) {

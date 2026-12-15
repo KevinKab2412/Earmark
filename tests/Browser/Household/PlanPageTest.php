@@ -48,7 +48,7 @@ it('pixel-diffs the category plan editor with future-month and rollover controls
     visit('/household/plan')
         ->resize(1440, 1000)
         ->click('[data-test="show-unbudgeted-'.$foodGroup->id.'"]')
-        ->click('@edit-category-budget')
+        ->click('button[aria-label="Plan Groceries"]')
         ->assertSee('Apply this amount to all future months')
         ->assertSee('Roll a positive or negative balance into next month')
         ->assertNoJavaScriptErrors()
@@ -63,7 +63,7 @@ it('keeps the category plan editor inside the mobile viewport', function () {
     $page = visit('/household/plan')
         ->resize(390, 844)
         ->click('[data-test="show-unbudgeted-'.$foodGroup->id.'"]')
-        ->click('@edit-category-budget')
+        ->click('button[aria-label="Plan Groceries"]')
         ->assertSee('Roll a positive or negative balance into next month')
         ->assertNoJavaScriptErrors();
     $geometry = $page->script('JSON.stringify({left: document.querySelector("[data-test=budget-editor]").getBoundingClientRect().left, right: document.querySelector("[data-test=budget-editor]").getBoundingClientRect().right, width: window.innerWidth})');
@@ -80,11 +80,14 @@ it('saves a planned category amount from the budget editor', function () {
     $this->travelTo('2026-11-01 12:00:00');
 
     $user = actingAsOwner();
-    $category = $user->household()->categories()->where('name', 'Groceries')->firstOrFail();
+    $household = $user->household();
+    $category = $household->categories()->where('name', 'Groceries')->firstOrFail();
+    $household->categories()->where('name', 'Paychecks')->firstOrFail()
+        ->budgetPlans()->whereDate('effective_month', '2026-11-01')->update(['planned_amount' => 100000]);
 
     $page = visit('/household/plan')
         ->click('[data-test="show-unbudgeted-'.$category->category_group_id.'"]')
-        ->click('@edit-category-budget')
+        ->click('button[aria-label="Plan '.$category->name.'"]')
         ->fill('#budget-'.$category->id, '400.00');
 
     $page->click('Save');
@@ -113,7 +116,7 @@ it('creates category groups and budgets individual categories by month', functio
         ->assertSee('Remaining')
         ->assertSee('Total Income')
         ->assertSee('Left to budget')
-        ->assertSee('Earned')
+        ->assertSee('Received')
         ->assertSee('Spent')
         ->assertSee('Summary')
         ->assertSee('Download CSV')

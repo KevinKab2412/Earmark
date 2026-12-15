@@ -60,6 +60,7 @@
         year,
         month,
         monthLabel,
+        isPastBudgetMonth,
         groups,
         categories,
         budgetCategories,
@@ -72,6 +73,7 @@
         year: number;
         month: number;
         monthLabel: string;
+        isPastBudgetMonth: boolean;
         groups: Group[];
         categories: Category[];
         budgetCategories: Category[];
@@ -157,10 +159,16 @@
             Number(moveForm.amount) > 0,
     );
     const leftToBudgetIsNegative = $derived(budgetSummary.left_to_budget_cents < 0);
-    const plannedExpensesExceedIncome = $derived(budgetSummary.expenses.planned_cents > budgetSummary.income.planned_cents);
     const actualExpenseOutflow = $derived(Math.max(0, -budgetSummary.expenses.actual_cents));
     const actualIncomeEarned = $derived(Math.max(0, budgetSummary.income.actual_cents));
+    const budgetableIncome = $derived(Math.max(budgetSummary.income.planned_cents, actualIncomeEarned));
+    const expectedExpensesExceedIncome = $derived(budgetSummary.expenses.planned_cents > budgetableIncome);
     const spendingExceedsEarnings = $derived(actualExpenseOutflow > actualIncomeEarned);
+    const spendingExceedsBudgetableIncome = $derived(actualExpenseOutflow > budgetableIncome);
+    const showOverspendingWarning = $derived(
+        isPastBudgetMonth ? spendingExceedsEarnings : expectedExpensesExceedIncome || spendingExceedsBudgetableIncome,
+    );
+    const expectedIncomeNotReceived = $derived(Math.max(0, budgetSummary.income.planned_cents - actualIncomeEarned));
 
     let categoryOpen = $state(false);
     let categoryForm = $state({ name: '', category_group_id: '', icon: '', starting_month: '', starting_balance: '0.00' });
@@ -484,14 +492,22 @@
 />
 
 <div class="flex w-full flex-col gap-4 bg-background p-4" data-test="plan-page">
-    {#if spendingExceedsEarnings}
+    {#if showOverspendingWarning}
         <div
             class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
             role="alert"
             data-test="month-overspending-warning"
         >
-            <p class="font-semibold">You’ve spent more than you’ve earned in {monthLabel}.</p>
-            <p class="mt-1 text-sm">Actual expenses exceed income received for this month.</p>
+            {#if isPastBudgetMonth}
+                <p class="font-semibold">You’ve spent more than you’ve earned in {monthLabel}.</p>
+                <p class="mt-1 text-sm">Actual expenses exceed income received for this month.</p>
+            {:else if expectedExpensesExceedIncome}
+                <p class="font-semibold">Expected expenses exceed expected and received income for {monthLabel}.</p>
+                <p class="mt-1 text-sm">Review your expected income and expense plans for this month.</p>
+            {:else}
+                <p class="font-semibold">Actual expenses exceed expected and received income in {monthLabel}.</p>
+                <p class="mt-1 text-sm">Review your expected income and expense plans for this month.</p>
+            {/if}
         </div>
     {/if}
 
@@ -674,18 +690,18 @@
         <div class="mt-4 space-y-3">
             <div data-test="plan-income-bar">
                 <div class="mb-1 flex justify-between text-xs text-muted-foreground">
-                    <span>Earned</span>
+                    <span>Received</span>
                     <span class="tabular-nums">{budgetSummary.income.actual}</span>
                 </div>
-                <div class="h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label="Income earned versus remaining">
-                    <div class="h-full rounded-full {meterIsOver(budgetSummary.income.actual_cents, budgetSummary.income.planned_cents) ? 'bg-red-500' : 'bg-emerald-600'}" style="width: {meterPercent(budgetSummary.income.actual_cents, budgetSummary.income.planned_cents)}%"></div>
+                <div class="h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label="Income received versus expected">
+                    <div class="h-full rounded-full bg-emerald-600" style="width: {meterPercent(budgetSummary.income.actual_cents, budgetSummary.income.planned_cents)}%"></div>
                 </div>
             </div>
             <div data-test="plan-expense-bar">
                 <div class="mb-1 flex justify-between text-xs text-muted-foreground">
                     <span>Spent</span>
                     <span
-                        class="tabular-nums {spendingExceedsEarnings ? 'font-semibold text-red-700 dark:text-red-400' : ''}"
+                        class="tabular-nums {(isPastBudgetMonth ? spendingExceedsEarnings : spendingExceedsBudgetableIncome) ? 'font-semibold text-red-700 dark:text-red-400' : ''}"
                         data-test="monthly-spent-actual"
                     >
                         {budgetSummary.expenses.actual}
@@ -703,17 +719,17 @@
         </div>
         <dl class="mt-3 space-y-2 text-sm">
             {#if summaryTab === 'income'}
-                <div class="flex justify-between"><dt>Planned</dt><dd class="tabular-nums">{budgetSummary.income.planned}</dd></div>
-                <div class="flex justify-between"><dt>Actual</dt><dd class="tabular-nums">{budgetSummary.income.actual}</dd></div>
+                <div class="flex justify-between"><dt>Expected</dt><dd class="tabular-nums">{budgetSummary.income.planned}</dd></div>
+                <div class="flex justify-between"><dt>Received</dt><dd class="tabular-nums">{budgetSummary.income.actual}</dd></div>
             {:else if summaryTab === 'expenses'}
                 <div class="flex justify-between"><dt>Planned</dt><dd class="tabular-nums">{budgetSummary.expenses.planned}</dd></div>
                 <div class="flex justify-between"><dt>Actual</dt><dd class="tabular-nums">{budgetSummary.expenses.actual}</dd></div>
             {:else}
-                <div class="flex justify-between"><dt>Income</dt><dd class="tabular-nums">{budgetSummary.income.planned}</dd></div>
+                <div class="flex justify-between"><dt>Expected income</dt><dd class="tabular-nums">{budgetSummary.income.planned}</dd></div>
                 <div class="flex justify-between">
                     <dt>Expenses</dt>
                     <dd
-                        class="tabular-nums {plannedExpensesExceedIncome ? 'font-semibold text-red-700 dark:text-red-400' : ''}"
+                        class="tabular-nums {expectedExpensesExceedIncome ? 'font-semibold text-red-700 dark:text-red-400' : ''}"
                         data-test="planned-expenses-summary-value"
                     >
                         {budgetSummary.expenses.planned}
@@ -721,6 +737,15 @@
                 </div>
             {/if}
         </dl>
+        {#if expectedIncomeNotReceived > 0 && !isPastBudgetMonth}
+            <p class="mt-3 text-xs text-muted-foreground" data-test="income-forecast-status">
+                {formatCents(expectedIncomeNotReceived)} of expected income has not been received yet.
+            </p>
+        {:else}
+            <p class="mt-3 text-xs text-muted-foreground" data-test="income-forecast-status">
+                Expected income: {budgetSummary.income.planned}. Received: {budgetSummary.income.actual}.
+            </p>
+        {/if}
         <a class="mt-4 inline-flex text-sm font-medium text-emerald-700 dark:text-emerald-400" href={toUrl(planExport({ query: { year, month } }))} data-test="download-plan-csv">Download CSV</a>
     </aside>
     </div>

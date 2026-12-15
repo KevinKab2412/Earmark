@@ -112,7 +112,7 @@ it('keeps the move budget panel inside phone and tablet viewports', function () 
     }
 });
 
-it('marks negative left to budget and warns when actual spending exceeds earned income', function () {
+it('uses the expected income warning for current months and the actual warning for past months', function () {
     $this->travelTo('2026-11-01 12:00:00');
 
     $user = actingAsOwner();
@@ -133,13 +133,19 @@ it('marks negative left to budget and warns when actual spending exceeds earned 
     ]);
 
     $budgetUrl = '/household/plan?year=2026&month=11';
-    $warning = 'You’ve spent more than you’ve earned in November 2026.';
+    $expectedIncomeWarning = 'Expected expenses exceed expected and received income for November 2026.';
+    $actualSpendingForecastWarning = 'Actual expenses exceed expected and received income in November 2026.';
+    $actualSpendingWarning = 'You’ve spent more than you’ve earned in November 2026.';
 
     visit($budgetUrl)
         ->assertAttribute('@left-to-budget-amount', 'class', 'mt-1 text-3xl font-semibold tabular-nums text-red-700 dark:text-red-400')
         ->assertSeeIn('[data-test="planned-expenses-summary-value"]', '$510.00')
         ->assertAttribute('@planned-expenses-summary-value', 'class', 'tabular-nums font-semibold text-red-700 dark:text-red-400')
-        ->assertDontSee($warning);
+        ->assertSeeIn('@income-forecast-status', '$400.00 of expected income has not been received yet.')
+        ->assertVisible('@month-overspending-warning')
+        ->assertSeeIn('@month-overspending-warning', $expectedIncomeWarning);
+
+    $travel->budgetPlans()->whereDate('effective_month', '2026-11-01')->update(['planned_amount' => 49000]);
 
     Transaction::factory()->create([
         'household_id' => $household->id,
@@ -151,8 +157,30 @@ it('marks negative left to budget and warns when actual spending exceeds earned 
     ]);
 
     visit($budgetUrl)
+        ->assertDontSee($expectedIncomeWarning)
+        ->assertSeeIn('@monthly-spent-actual', '-$120.00')
+        ->assertAttribute('@monthly-spent-actual', 'class', 'tabular-nums')
+        ->assertDontSee($actualSpendingForecastWarning);
+
+    Transaction::factory()->create([
+        'household_id' => $household->id,
+        'account_id' => $account->id,
+        'category_id' => $travel->id,
+        'amount' => -40000,
+        'date' => '2026-11-03',
+        'created_by_user_id' => $user->id,
+    ]);
+
+    visit($budgetUrl)
+        ->assertSeeIn('@month-overspending-warning', $actualSpendingForecastWarning)
+        ->assertSeeIn('@monthly-spent-actual', '-$520.00')
+        ->assertAttribute('@monthly-spent-actual', 'class', 'tabular-nums font-semibold text-red-700 dark:text-red-400');
+
+    $this->travelTo('2026-12-01 12:00:00');
+
+    visit($budgetUrl)
         ->assertVisible('@month-overspending-warning')
-        ->assertSeeIn('@month-overspending-warning', $warning)
+        ->assertSeeIn('@month-overspending-warning', $actualSpendingWarning)
         ->assertSeeIn('@monthly-spent-actual', '-$120.00')
         ->assertAttribute('@monthly-spent-actual', 'class', 'tabular-nums font-semibold text-red-700 dark:text-red-400')
         ->assertNoJavaScriptErrors();

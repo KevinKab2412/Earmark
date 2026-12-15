@@ -106,10 +106,13 @@ test('income remaining subtracts actual income from the planned amount', functio
 
 test('a budget change can be limited to one month or applied to every future month', function () {
     $user = User::factory()->create();
-    $category = $user->household()->categories()->where('name', 'Groceries')->firstOrFail();
+    $household = $user->household();
+    $category = $household->categories()->where('name', 'Groceries')->firstOrFail();
     $month = now()->startOfMonth();
     $year = $month->year;
     $monthNumber = $month->month;
+    $household->categories()->where('name', 'Paychecks')->firstOrFail()
+        ->budgetPlans()->whereDate('effective_month', $month->toDateString())->update(['planned_amount' => 50000]);
 
     $category->budgetPlans()->whereDate('effective_month', $month->toDateString())->firstOrFail()
         ->update(['planned_amount' => 10000]);
@@ -124,6 +127,142 @@ test('a budget change can be limited to one month or applied to every future mon
     expect((int) $category->budgetPlans()
         ->whereDate('effective_month', $month->toDateString())
         ->value('planned_amount'))->toBe(25000);
+});
+
+test('an expense plan cannot make an expected income shortfall worse', function () {
+    $this->travelTo('2026-11-01 12:00:00');
+    $user = User::factory()->create();
+    $household = $user->household();
+    $income = $household->categories()->where('name', 'Paychecks')->firstOrFail();
+    $groceries = $household->categories()->where('name', 'Groceries')->firstOrFail();
+    $setPlan = function (Category $category, string $effectiveMonth, int $amount) use ($user): void {
+        $plan = $category->budgetPlans()->whereDate('effective_month', $effectiveMonth)->first();
+        if ($plan === null) {
+            $category->budgetPlans()->create([
+                'effective_month' => $effectiveMonth,
+                'planned_amount' => $amount,
+                'created_by_user_id' => $user->id,
+            ]);
+
+            return;
+        }
+
+        $plan->update(['planned_amount' => $amount]);
+    };
+    $setPlan($income, '2026-11-01', 50000);
+    $setPlan($groceries, '2026-11-01', 20000);
+
+    $this->actingAs($user)->from(route('household.plan.index', ['year' => 2026, 'month' => 11]))
+        ->post(route('household.plan.categories.budget', $groceries), [
+            'amount' => '600.00',
+            'year' => 2026,
+            'month' => 11,
+            'apply_to_future_months' => true,
+        ])
+        ->assertSessionHasErrors('amount');
+
+    expect((int) $groceries->budgetPlans()->whereDate('effective_month', '2026-11-01')->value('planned_amount'))->toBe(20000);
+
+    $this->actingAs($user)->from(route('household.plan.index', ['year' => 2026, 'month' => 11]))
+        ->post(route('household.plan.categories.budget', $groceries), [
+            'amount' => '400.00',
+            'year' => 2026,
+            'month' => 11,
+            'apply_to_future_months' => true,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect((int) $groceries->budgetPlans()->whereDate('effective_month', '2026-11-01')->value('planned_amount'))->toBe(40000);
+});
+
+test('actual income received can increase the amount available to plan', function () {
+    $this->travelTo('2026-11-01 12:00:00');
+    $user = User::factory()->create();
+    $household = $user->household();
+    $income = $household->categories()->where('name', 'Paychecks')->firstOrFail();
+    $groceries = $household->categories()->where('name', 'Groceries')->firstOrFail();
+    $incomePlan = $income->budgetPlans()->whereDate('effective_month', '2026-11-01')->first();
+    if ($incomePlan === null) {
+        $income->budgetPlans()->create([
+            'effective_month' => '2026-11-01',
+            'planned_amount' => 10000,
+            'created_by_user_id' => $user->id,
+        ]);
+    } else {
+        $incomePlan->update(['planned_amount' => 10000]);
+    }
+    $account = Account::factory()->create(['household_id' => $household->id]);
+    Transaction::factory()->create([
+        'household_id' => $household->id,
+        'account_id' => $account->id,
+        'category_id' => $income->id,
+        'amount' => 30000,
+        'date' => '2026-11-01',
+        'created_by_user_id' => $user->id,
+    ]);
+
+    $this->actingAs($user)->from(route('household.plan.index', ['year' => 2026, 'month' => 11]))
+        ->post(route('household.plan.categories.budget', $groceries), [
+            'amount' => '250.00',
+            'year' => 2026,
+            'month' => 11,
+            'apply_to_future_months' => true,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect((int) $groceries->budgetPlans()->whereDate('effective_month', '2026-11-01')->value('planned_amount'))->toBe(25000);
+
+    $this->get(route('household.plan.index', ['year' => 2026, 'month' => 11]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('budgetSummary.left_to_budget_cents', 5000)
+            ->where('budgetSummary.income.planned_cents', 10000)
+            ->where('budgetSummary.income.actual_cents', 30000));
+});
+
+test('applying a plan to future months checks later income forecasts', function () {
+    $this->travelTo('2026-11-01 12:00:00');
+    $user = User::factory()->create();
+    $household = $user->household();
+    $income = $household->categories()->where('name', 'Paychecks')->firstOrFail();
+    $groceries = $household->categories()->where('name', 'Groceries')->firstOrFail();
+    $setPlan = function (Category $category, string $effectiveMonth, int $amount) use ($user): void {
+        $plan = $category->budgetPlans()->whereDate('effective_month', $effectiveMonth)->first();
+        if ($plan === null) {
+            $category->budgetPlans()->create([
+                'effective_month' => $effectiveMonth,
+                'planned_amount' => $amount,
+                'created_by_user_id' => $user->id,
+            ]);
+
+            return;
+        }
+
+        $plan->update(['planned_amount' => $amount]);
+    };
+    $setPlan($income, '2026-11-01', 100000);
+    $setPlan($income, '2026-12-01', 50000);
+    $setPlan($groceries, '2026-11-01', 30000);
+
+    $this->actingAs($user)->from(route('household.plan.index', ['year' => 2026, 'month' => 11]))
+        ->post(route('household.plan.categories.budget', $groceries), [
+            'amount' => '600.00',
+            'year' => 2026,
+            'month' => 11,
+            'apply_to_future_months' => true,
+        ])
+        ->assertSessionHasErrors('amount');
+
+    $this->actingAs($user)->from(route('household.plan.index', ['year' => 2026, 'month' => 11]))
+        ->post(route('household.plan.categories.budget', $groceries), [
+            'amount' => '600.00',
+            'year' => 2026,
+            'month' => 11,
+            'apply_to_future_months' => false,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect((int) $groceries->budgetPlans()->whereDate('effective_month', '2026-11-01')->value('planned_amount'))->toBe(60000)
+        ->and((int) $groceries->budgetPlans()->whereDate('effective_month', '2026-12-01')->value('planned_amount'))->toBe(30000);
 });
 
 test('a category and category group can be created from the plan', function () {
@@ -209,6 +348,18 @@ test('a plan edit can stay in one month or cover this month and later months', f
         'name' => 'Scoped Plan',
         'starting_month' => '2026-01-01',
         'starting_balance' => 0,
+    ]);
+    $incomeGroup = $user->household()->categoryGroups()->where('direction', 'income')->firstOrFail();
+    $income = Category::factory()->create([
+        'household_id' => $user->household()->id,
+        'category_group_id' => $incomeGroup->id,
+        'name' => 'Forecast Income',
+        'starting_month' => '2026-01-01',
+    ]);
+    CategoryBudgetPlan::query()->create([
+        'category_id' => $income->id,
+        'effective_month' => '2026-01-01',
+        'planned_amount' => 50000,
     ]);
     CategoryBudgetPlan::query()->create([
         'category_id' => $category->id,

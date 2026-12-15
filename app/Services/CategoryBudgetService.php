@@ -119,6 +119,126 @@ class CategoryBudgetService
         return $this->summaryForMonth($category, $year, $month)['available'];
     }
 
+    public function wouldWorsenIncomeForecastShortfall(
+        Category $category,
+        int $amount,
+        int $year,
+        int $month,
+        bool $applyToFutureMonths,
+    ): bool {
+        if ($category->group?->direction !== 'expense') {
+            return false;
+        }
+
+        $effectiveMonth = CarbonImmutable::createFromDate($year, $month, 1)->startOfMonth();
+        $effectiveDate = $effectiveMonth->toDateString();
+        $categories = Category::query()
+            ->where('household_id', $category->household_id)
+            ->where('archived', false)
+            ->where('kind', 'standard')
+            ->whereHas('group', fn ($query) => $query
+                ->where('archived', false)
+                ->whereIn('direction', ['income', 'expense']))
+            ->with('group:id,direction')
+            ->get(['id', 'household_id', 'category_group_id', 'starting_month', 'created_at']);
+
+        if (! $categories->contains('id', $category->id)) {
+            $categories->push($category->loadMissing('group'));
+        }
+
+        $categoryIds = $categories->modelKeys();
+        $plans = CategoryBudgetPlan::query()
+            ->whereIn('category_id', $categoryIds)
+            ->orderBy('effective_month')
+            ->get(['category_id', 'effective_month', 'planned_amount'])
+            ->groupBy('category_id')
+            ->map(fn (Collection $categoryPlans): Collection => $categoryPlans->values());
+
+        $candidateMonths = collect([$effectiveDate]);
+        if ($applyToFutureMonths) {
+            $candidateMonths = $candidateMonths
+                ->merge($plans->flatten(1)
+                    ->map(fn (CategoryBudgetPlan $plan): string => CarbonImmutable::parse($plan->effective_month)->toDateString())
+                    ->filter(fn (string $date): bool => $date > $effectiveDate))
+                ->merge($categories
+                    ->map(fn (Category $item): string => CarbonImmutable::parse($item->starting_month ?? $item->created_at)->startOfMonth()->toDateString())
+                    ->filter(fn (string $date): bool => $date > $effectiveDate))
+                ->unique()
+                ->sort()
+                ->values();
+        }
+
+        $planIndexes = $categories->mapWithKeys(fn (Category $item): array => [$item->id => 0])->all();
+        $plannedAmounts = $categories->mapWithKeys(fn (Category $item): array => [$item->id => 0])->all();
+        $incomeStartingMonths = [];
+        foreach ($categories as $budgetCategory) {
+            if ($budgetCategory->group?->direction !== 'income') {
+                continue;
+            }
+
+            $startingMonth = CarbonImmutable::parse($budgetCategory->starting_month ?? $budgetCategory->created_at)->startOfMonth();
+            $incomeStartingMonths[$startingMonth->toDateString()][] = $budgetCategory->id;
+        }
+
+        $incomeActivity = $incomeStartingMonths === [] ? [] : $this->monthlyActivity(
+            $category->household_id,
+            $incomeStartingMonths,
+            CarbonImmutable::parse($candidateMonths->last())->addMonth()->toDateString(),
+        );
+
+        foreach ($candidateMonths as $candidateMonth) {
+            $candidateDate = CarbonImmutable::parse($candidateMonth);
+            $monthKey = $candidateDate->format('Y-m');
+            $incomeForecast = 0;
+            $incomeReceived = 0;
+            $existingExpenses = 0;
+            $proposedExpenses = 0;
+
+            foreach ($categories as $budgetCategory) {
+                $categoryPlans = $plans->get($budgetCategory->id, collect());
+                $planIndex = $planIndexes[$budgetCategory->id];
+
+                while (isset($categoryPlans[$planIndex])
+                    && CarbonImmutable::parse($categoryPlans[$planIndex]->effective_month)->toDateString() <= $candidateMonth) {
+                    $plannedAmounts[$budgetCategory->id] = (int) $categoryPlans[$planIndex]->planned_amount;
+                    $planIndex++;
+                }
+
+                $planIndexes[$budgetCategory->id] = $planIndex;
+                $startingMonth = CarbonImmutable::parse($budgetCategory->starting_month ?? $budgetCategory->created_at)->startOfMonth();
+                if ($startingMonth->gt($candidateDate)) {
+                    continue;
+                }
+
+                $plannedAmount = $plannedAmounts[$budgetCategory->id];
+                if ($budgetCategory->group?->direction === 'income') {
+                    $incomeForecast += $plannedAmount;
+                    $incomeReceived += (int) ($incomeActivity[$budgetCategory->id][$monthKey] ?? 0);
+
+                    continue;
+                }
+
+                $existingExpenses += $plannedAmount;
+                $proposedAmount = $plannedAmount;
+                if ($budgetCategory->id === $category->id
+                    && ($applyToFutureMonths || $candidateMonth === $effectiveDate)) {
+                    $proposedAmount = $amount;
+                }
+
+                $proposedExpenses += $proposedAmount;
+            }
+
+            $incomeCapacity = max($incomeForecast, $incomeReceived);
+            $existingShortfall = max(0, $existingExpenses - $incomeCapacity);
+            $proposedShortfall = max(0, $proposedExpenses - $incomeCapacity);
+            if ($proposedShortfall > $existingShortfall) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * @param  array<string, list<string>>  $categoriesByStart
      * @return array<string, array<string, int>>

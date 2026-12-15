@@ -91,6 +91,8 @@ class PlanController extends Controller
         $income = $categories->where('direction', 'income')->values();
         $expenses = $categories->where('direction', 'expense')->values();
         $incomePlanned = (int) $income->sum('planned_cents');
+        $incomeReceived = (int) $income->sum('activity_cents');
+        $budgetableIncome = max($incomePlanned, $incomeReceived);
         $expensePlanned = (int) $expenses->sum('planned_cents');
         $previous = $cursor->subMonth();
         $next = $cursor->addMonth();
@@ -99,6 +101,7 @@ class PlanController extends Controller
             'year' => $cursor->year,
             'month' => $cursor->month,
             'monthLabel' => $cursor->format('F Y'),
+            'isPastBudgetMonth' => $cursor->lt(now()->startOfMonth()),
             'groups' => $planGroups,
             'categories' => $categories,
             'budgetCategories' => $budgetCategories,
@@ -109,8 +112,8 @@ class PlanController extends Controller
                 'available' => Money::format($categories->sum('available_cents')),
             ],
             'budgetSummary' => [
-                'left_to_budget' => Money::format($incomePlanned - $expensePlanned),
-                'left_to_budget_cents' => $incomePlanned - $expensePlanned,
+                'left_to_budget' => Money::format($budgetableIncome - $expensePlanned),
+                'left_to_budget_cents' => $budgetableIncome - $expensePlanned,
                 'income' => [
                     'planned' => Money::format($incomePlanned),
                     'planned_cents' => $incomePlanned,
