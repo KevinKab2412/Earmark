@@ -4,7 +4,9 @@ use App\Models\Account;
 use App\Models\Category;
 use App\Models\PayeeRule;
 use App\Models\Transaction;
+use App\Models\TransactionSplit;
 use App\Models\User;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
 test('transactions index renders', function () {
@@ -14,6 +16,130 @@ test('transactions index renders', function () {
         ->get(route('household.transactions.index'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('household/Transactions')->has('transactions'));
+});
+
+test('transaction detail shows one household transaction and its matching payee rule', function () {
+    $user = User::factory()->create();
+    $household = $user->household();
+    $account = Account::factory()->create(['household_id' => $household->id]);
+    $category = Category::factory()->create(['household_id' => $household->id]);
+    $transaction = Transaction::factory()->create([
+        'household_id' => $household->id,
+        'account_id' => $account->id,
+        'category_id' => $category->id,
+        'payee' => 'Loblaws #5025',
+        'created_by_user_id' => $user->id,
+    ]);
+    $rule = PayeeRule::factory()->create([
+        'household_id' => $household->id,
+        'pattern' => 'loblaws',
+        'category_id' => $category->id,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('household.transactions.show', [
+            'transaction' => $transaction->id,
+            'from_category_id' => $category->id,
+            'year' => 2026,
+            'month' => 8,
+            'page' => 2,
+        ]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('household/TransactionDetail')
+            ->where('transaction.id', $transaction->id)
+            ->where('transaction.payee', 'Loblaws #5025')
+            ->where('transaction.categoryId', $category->id)
+            ->where('matchingRule.id', $rule->id)
+            ->where('matchingRule.categoryId', $category->id)
+            ->where('backHref', route('household.plan.categories.show', [
+                'category' => $category->id,
+                'year' => 2026,
+                'month' => 8,
+                'page' => 2,
+            ]))
+        );
+});
+
+test('transaction detail shows the category allocations for a split transaction', function () {
+    $user = User::factory()->create();
+    $household = $user->household();
+    $account = Account::factory()->create(['household_id' => $household->id]);
+    $category = Category::factory()->create(['household_id' => $household->id]);
+    $transaction = Transaction::factory()->create([
+        'household_id' => $household->id,
+        'account_id' => $account->id,
+        'category_id' => null,
+        'is_split' => true,
+        'amount' => -5000,
+        'created_by_user_id' => $user->id,
+    ]);
+    TransactionSplit::factory()->create([
+        'transaction_id' => $transaction->id,
+        'category_id' => $category->id,
+        'amount' => -3000,
+    ]);
+    TransactionSplit::factory()->create([
+        'transaction_id' => $transaction->id,
+        'category_id' => null,
+        'amount' => -2000,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('household.transactions.show', $transaction))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('household/TransactionDetail')
+            ->where('transaction.isSplit', true)
+            ->has('transaction.splits', 2)
+            ->where('transaction.splits.0.categoryId', $category->id)
+            ->where('transaction.splits.1.categoryId', null)
+        );
+});
+
+test('transaction detail provides the paired transfer for either side of the transfer', function () {
+    $user = User::factory()->create();
+    $household = $user->household();
+    $from = Account::factory()->create(['household_id' => $household->id, 'name' => 'Chequing']);
+    $to = Account::factory()->create(['household_id' => $household->id, 'name' => 'Savings']);
+    $category = $household->categories()
+        ->whereHas('group', fn ($query) => $query->where('direction', 'transfer'))
+        ->firstOrFail();
+    $pairId = (string) Str::ulid();
+    $outflow = Transaction::factory()->create([
+        'household_id' => $household->id,
+        'account_id' => $from->id,
+        'category_id' => $category->id,
+        'transfer_pair_id' => $pairId,
+        'amount' => -25000,
+        'created_by_user_id' => $user->id,
+    ]);
+    $inflow = Transaction::factory()->create([
+        'household_id' => $household->id,
+        'account_id' => $to->id,
+        'category_id' => $category->id,
+        'transfer_pair_id' => $pairId,
+        'amount' => 25000,
+        'created_by_user_id' => $user->id,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('household.transactions.show', $inflow))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('household/TransactionDetail')
+            ->where('transfer.id', $outflow->id)
+            ->where('transfer.from', 'Chequing')
+            ->where('transfer.to', 'Savings')
+            ->where('transfer.categoryId', $category->id)
+            ->where('transfer.amount', 25000)
+        );
+});
+
+test('transaction detail returns not found for another household transaction', function () {
+    $user = User::factory()->create();
+    $foreignTransaction = Transaction::factory()->create();
+
+    $this->actingAs($user)
+        ->get(route('household.transactions.show', $foreignTransaction))
+        ->assertNotFound();
 });
 
 test('transactions index lists household transactions newest-first', function () {

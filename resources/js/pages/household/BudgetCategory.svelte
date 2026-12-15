@@ -4,6 +4,7 @@
     import ChevronLeft from '@lucide/svelte/icons/chevron-left';
     import ChevronRight from '@lucide/svelte/icons/chevron-right';
     import AppHead from '@/components/AppHead.svelte';
+    import TransactionController from '@/actions/App/Http/Controllers/Household/TransactionController';
     import { index } from '@/routes/household/plan';
     import { show } from '@/routes/household/plan/categories';
 
@@ -26,7 +27,7 @@
         previous: Period | null;
         next: Period | null;
         budget: { planned: string; activity: string; available: string } | null;
-        transactions: { data: Transaction[]; prev_page_url: string | null; next_page_url: string | null };
+        transactions: { data: Transaction[]; current_page: number; prev_page_url: string | null; next_page_url: string | null };
     } = $props();
 
     const dateFormatter = new Intl.DateTimeFormat('en-CA', { dateStyle: 'medium', timeZone: 'UTC' });
@@ -78,15 +79,28 @@
             <ul class="divide-y" aria-label="Transactions">
                 {#each transactions.data as transaction (transaction.id)}
                     <li class="flex items-start justify-between gap-3 px-4 py-3 text-sm">
-                        <div class="min-w-0">
-                            <p class="break-words font-medium">{transaction.payee}</p>
-                            <p class="text-xs text-muted-foreground">
+                    <Link
+                        href={TransactionController.show(transaction.id, {
+                            query: {
+                                from_category_id: category.id,
+                                year: period.year,
+                                month: period.month,
+                                page: transactions.current_page > 1 ? transactions.current_page : undefined,
+                            },
+                        }).url}
+                        class="flex w-full items-start justify-between gap-3 rounded-md text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+                        data-test="budget-transaction-link"
+                    >
+                        <span class="min-w-0">
+                            <span class="block break-words font-medium">{transaction.payee}</span>
+                            <span class="block text-xs text-muted-foreground">
                                 <time datetime={transaction.date}>{dateFormatter.format(new Date(transaction.date))}</time>
                                 {#if transaction.account} · {transaction.account}{/if}
                                 {#if transaction.split} · Split{/if}
-                            </p>
-                        </div>
+                            </span>
+                        </span>
                         <span class="shrink-0 tabular-nums">{transaction.amount}</span>
+                    </Link>
                     </li>
                 {/each}
             </ul>

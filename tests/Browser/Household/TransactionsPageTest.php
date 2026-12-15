@@ -1,7 +1,9 @@
 <?php
 
 use App\Models\Account;
+use App\Models\Category;
 use App\Models\PayeeRule;
+use App\Models\Transaction;
 
 it('creates an expense with a category and memo', function () {
     $this->travelTo('2026-09-07 12:00:00');
@@ -33,6 +35,75 @@ it('creates an expense with a category and memo', function () {
         'account_id' => $account->id,
         'category_id' => $category->id,
         'memo' => 'Weekly shop',
+    ]);
+});
+
+it('opens a budget transaction and edits its category and matching rule', function () {
+    $this->travelTo('2026-11-01 12:00:00');
+
+    $user = actingAsOwner();
+    $household = $user->household();
+    $account = Account::factory()->create(['household_id' => $household->id, 'name' => 'Daily Chequing']);
+    $groceries = $household->categories()->where('name', 'Groceries')->firstOrFail();
+    $restaurants = $household->categories()->where('name', 'Restaurants')->firstOrFail();
+    $ruleCategory = Category::factory()->create([
+        'household_id' => $household->id,
+        'category_group_id' => $groceries->category_group_id,
+        'name' => 'Rule Test Category',
+        'starting_month' => now()->startOfMonth()->toDateString(),
+    ]);
+    $transaction = Transaction::factory()->create([
+        'household_id' => $household->id,
+        'account_id' => $account->id,
+        'category_id' => $groceries->id,
+        'payee' => 'Loblaws #5025',
+        'amount' => -7250,
+        'date' => '2026-11-01',
+        'created_by_user_id' => $user->id,
+    ]);
+    $rule = PayeeRule::factory()->create([
+        'household_id' => $household->id,
+        'pattern' => 'loblaws',
+        'category_id' => $groceries->id,
+    ]);
+
+    visit('/household/plan?year=2026&month=11')
+        ->resize(1440, 1000)
+        ->click('a[href*="/household/plan/categories/'.$groceries->id.'"]')
+        ->waitForText('Loblaws #5025')
+        ->click('@budget-transaction-link')
+        ->assertSee('Loblaws #5025')
+        ->assertSee('Active rule “loblaws” currently matches this payee.')
+        ->screenshot(false, 'budget-transaction-detail')
+        ->select('#transaction-category', $restaurants->id)
+        ->click('@save-transaction-category')
+        ->assertNoJavaScriptErrors();
+
+    $this->assertDatabaseHas('transactions', [
+        'id' => $transaction->id,
+        'category_id' => $restaurants->id,
+    ]);
+
+    $page = visit(route('household.transactions.show', [
+        'transaction' => $transaction->id,
+        'from_category_id' => $groceries->id,
+        'year' => 2026,
+        'month' => 11,
+    ]))
+        ->click('@edit-matching-rule')
+        ->select('#rule-category', $ruleCategory->id)
+        ->screenshot(false, 'budget-transaction-rule-editor')
+        ->click('@save-payee-rule')
+        ->assertSee('Active rule “loblaws” currently matches this payee.')
+        ->assertNoJavaScriptErrors();
+
+    $this->assertDatabaseHas('payee_rules', [
+        'id' => $rule->id,
+        'category_id' => $ruleCategory->id,
+    ]);
+    $this->assertDatabaseHas('transactions', [
+        'id' => $transaction->id,
+        'category_id' => $restaurants->id,
     ]);
 });
 

@@ -56,6 +56,7 @@ Route::middleware(['auth', 'verified', EnsureAdvisorReadOnly::class])->group(fun
     Route::get('/household/transactions', [TransactionController::class, 'index'])->name('household.transactions.index');
     Route::post('/household/transactions', [TransactionController::class, 'store'])->name('household.transactions.store');
     Route::get('/household/transactions/payee-suggestion', [TransactionController::class, 'suggest'])->name('household.transactions.suggest');
+    Route::get('/household/transactions/{transaction}', [TransactionController::class, 'show'])->name('household.transactions.show');
     Route::post('/household/transactions/review', [TransactionController::class, 'review'])->name('household.transactions.review');
     Route::patch('/household/transactions/{transaction}', [TransactionController::class, 'update'])->name('household.transactions.update');
     Route::post('/household/transactions/{transaction}/split', [TransactionController::class, 'split'])->name('household.transactions.split');

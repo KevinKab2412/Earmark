@@ -118,6 +118,124 @@ class TransactionController extends Controller
         ]);
     }
 
+    public function show(Request $request, Transaction $transaction): Response
+    {
+        $household = $this->household($request);
+        abort_unless($transaction->household_id === $household->id, 404);
+
+        $transaction->load([
+            'account:id,name',
+        ]);
+
+        $transfer = null;
+
+        if ($transaction->transfer_pair_id !== null) {
+            $pair = $household->transactions()
+                ->with('account:id,name')
+                ->where('transfer_pair_id', $transaction->transfer_pair_id)
+                ->get();
+            $outflow = $pair->first(fn (Transaction $entry): bool => $entry->amount < 0);
+            $inflow = $pair->first(fn (Transaction $entry): bool => $entry->amount > 0);
+
+            abort_unless($outflow !== null && $inflow !== null, 404);
+
+            $transfer = [
+                'id' => $outflow->id,
+                'date' => $outflow->date->toDateString(),
+                'from' => $outflow->account?->name,
+                'to' => $inflow->account?->name,
+                'fromAccountId' => $outflow->account_id,
+                'toAccountId' => $inflow->account_id,
+                'amount' => abs($outflow->amount),
+                'categoryId' => $outflow->category_id,
+                'memo' => $outflow->memo,
+                'goalId' => $inflow->goal_id,
+            ];
+        }
+
+        $matchingRule = null;
+
+        if (! $transaction->is_split && $transaction->transfer_pair_id === null) {
+            $rule = $this->payeeRules->suggest($transaction->payee, $household)['rule'];
+
+            if ($rule !== null) {
+                $matchingRule = [
+                    'id' => $rule->id,
+                    'name' => $rule->name,
+                    'label' => $rule->label(),
+                    'pattern' => $rule->pattern,
+                    'enabled' => $rule->enabled,
+                    'categoryId' => $rule->category_id,
+                    'renameTo' => $rule->rename_to,
+                    'hideFromReports' => $rule->hide_from_reports,
+                    'markForReview' => $rule->mark_for_review,
+                    'autoApply' => $rule->auto_apply,
+                ];
+            }
+        }
+
+        $categoryIds = collect([
+            $transaction->category_id,
+            ...$transaction->splits->pluck('category_id'),
+            $transfer['categoryId'] ?? null,
+            $matchingRule['categoryId'] ?? null,
+        ])->filter()->unique()->all();
+        $categories = $household->categories()
+            ->where(fn ($query) => $query->where('archived', false)->orWhereIn('id', $categoryIds))
+            ->with('group:id,direction')
+            ->orderBy('name')
+            ->get(['id', 'name', 'category_group_id'])
+            ->map(fn ($category): array => [
+                'id' => $category->id,
+                'name' => $category->name,
+                'direction' => $category->group?->direction,
+            ])
+            ->values();
+
+        $sourceCategoryId = $request->string('from_category_id')->toString();
+        $backHref = route('household.transactions.index');
+
+        if ($sourceCategoryId !== '' && $household->categories()->whereKey($sourceCategoryId)->exists()) {
+            $year = $request->integer('year', now()->year);
+            $month = $request->integer('month', now()->month);
+            abort_unless($month >= 1 && $month <= 12 && $year >= 2000 && $year <= 2100, 404);
+
+            $backHref = route('household.plan.categories.show', array_filter([
+                'category' => $sourceCategoryId,
+                'year' => $year,
+                'month' => $month,
+                'page' => $request->integer('page') ?: null,
+            ]));
+        }
+
+        return Inertia::render('household/TransactionDetail', [
+            'transaction' => [
+                'id' => $transaction->id,
+                'date' => $transaction->date->toDateString(),
+                'accountId' => $transaction->account_id,
+                'account' => $transaction->account?->name,
+                'payee' => $transaction->payee,
+                'categoryId' => $transaction->category_id,
+                'amount' => $transaction->amount,
+                'amountFormatted' => Money::format($transaction->amount),
+                'memo' => $transaction->memo,
+                'cleared' => $transaction->cleared,
+                'reviewed' => $transaction->reviewed,
+                'isSplit' => $transaction->is_split,
+                'splits' => $transaction->splits->map(fn ($split): array => [
+                    'categoryId' => $split->category_id,
+                    'amount' => $split->amount,
+                    'memo' => $split->memo,
+                ])->values(),
+            ],
+            'transfer' => $transfer,
+            'matchingRule' => $matchingRule,
+            'categories' => $categories,
+            'transferCategories' => $categories->where('direction', 'transfer')->values(),
+            'backHref' => $backHref,
+        ]);
+    }
+
     public function store(StoreTransactionRequest $request, CreateTransaction $action): RedirectResponse
     {
         $action->handle($request->validated(), $request->user(), $this->household($request));
