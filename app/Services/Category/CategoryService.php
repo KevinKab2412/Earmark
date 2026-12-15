@@ -107,6 +107,17 @@ class CategoryService
         return $category;
     }
 
+    public function setArchived(Category $category, Household $household, bool $archived): Category
+    {
+        abort_unless($category->household_id === $household->id, 404);
+        abort_unless(! $archived || $category->kind === 'standard', 422);
+
+        $category->archived = $archived;
+        $category->save();
+
+        return $category;
+    }
+
     /** @param array{name: string} $data */
     public function updateGroup(array $data, CategoryGroup $categoryGroup, Household $household): CategoryGroup
     {

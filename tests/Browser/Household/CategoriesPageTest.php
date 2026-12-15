@@ -67,6 +67,24 @@ it('creates a category group and category from category settings', function () {
     ]);
 });
 
+it('archives and restores a category without deleting it', function () {
+    $user = actingAsOwner();
+    $category = $user->household()->categories()->where('name', 'Groceries')->firstOrFail();
+
+    visit('/household/categories')
+        ->click('@archive-category-'.$category->id)
+        ->assertDontSeeIn('[data-test="category-group-'.$category->category_group_id.'"]', 'Groceries')
+        ->assertSee('Archived categories (1)')
+        ->click('@toggle-archived-categories')
+        ->assertSee('Archived categories keep their existing transactions and budget history.')
+        ->assertSee('Groceries')
+        ->click('@restore-category-'.$category->id)
+        ->assertSee('Groceries')
+        ->assertNoJavaScriptErrors();
+
+    $this->assertDatabaseHas('categories', ['id' => $category->id, 'archived' => false]);
+});
+
 it('pixel-diffs the transfers category page at the reference viewport', function () {
     $this->travelTo('2026-11-01 12:00:00');
     actingAsOwner(['name' => 'Pixel Baseline']);

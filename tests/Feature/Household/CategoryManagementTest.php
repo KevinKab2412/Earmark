@@ -1,6 +1,8 @@
 <?php
 
+use App\Models\Account;
 use App\Models\CategoryGroup;
+use App\Models\Transaction;
 use App\Models\User;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -54,6 +56,65 @@ test('a category can be renamed and moved only within its existing direction', f
         ->and($category->direction)->toBe('expense');
 });
 
+test('a category can be archived and restored without reassigning its transactions', function () {
+    $user = User::factory()->create();
+    $household = $user->household();
+    $category = $household->categories()->where('name', 'Groceries')->firstOrFail();
+    $account = Account::factory()->create(['household_id' => $household->id]);
+    $transaction = Transaction::factory()->create([
+        'household_id' => $household->id,
+        'account_id' => $account->id,
+        'category_id' => $category->id,
+        'created_by_user_id' => $user->id,
+    ]);
+
+    $this->actingAs($user)
+        ->from(route('household.categories.index'))
+        ->post(route('household.categories.archive', $category))
+        ->assertRedirect(route('household.categories.index'))
+        ->assertSessionHasNoErrors();
+
+    $this->assertDatabaseHas('categories', ['id' => $category->id, 'archived' => true]);
+    $this->assertDatabaseHas('transactions', ['id' => $transaction->id, 'category_id' => $category->id]);
+
+    $this->actingAs($user)
+        ->get(route('household.categories.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('archivedCategories', 1)
+            ->where('archivedCategories.0.id', $category->id)
+            ->where('groups', fn ($groups): bool => ! collect($groups)->flatMap(fn (array $group) => $group['categories'])
+                ->contains(fn (array $activeCategory): bool => $activeCategory['id'] === $category->id))
+        );
+
+    $this->actingAs($user)
+        ->from(route('household.categories.index'))
+        ->post(route('household.categories.restore', $category))
+        ->assertRedirect(route('household.categories.index'))
+        ->assertSessionHasNoErrors();
+
+    $this->assertDatabaseHas('categories', ['id' => $category->id, 'archived' => false]);
+    $this->assertDatabaseHas('transactions', ['id' => $transaction->id, 'category_id' => $category->id]);
+
+    $this->actingAs($user)
+        ->get(route('household.categories.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('archivedCategories', 0)
+            ->where('groups', fn ($groups): bool => collect($groups)->flatMap(fn (array $group) => $group['categories'])
+                ->contains(fn (array $activeCategory): bool => $activeCategory['id'] === $category->id))
+        );
+});
+
+test('system categories cannot be archived', function () {
+    $user = User::factory()->create();
+    $category = $user->household()->categories()->where('kind', 'balance_adjustment')->firstOrFail();
+
+    $this->actingAs($user)
+        ->post(route('household.categories.archive', $category))
+        ->assertStatus(422);
+
+    expect($category->refresh()->archived)->toBeFalse();
+});
+
 test('a category cannot move into a group with a different direction', function () {
     $user = User::factory()->create();
     $household = $user->household();
@@ -104,6 +165,10 @@ test('a household cannot edit another household category or group', function () 
             'starting_balance' => '0.00',
         ])
         ->assertForbidden();
+
+    $this->actingAs($user)
+        ->post(route('household.categories.archive', $category))
+        ->assertNotFound();
 
     $this->actingAs($user)
         ->patch(route('household.category-groups.update', $group), ['name' => 'Home'])

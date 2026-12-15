@@ -66,6 +66,8 @@ Route::middleware(['auth', 'verified', EnsureAdvisorReadOnly::class])->group(fun
     Route::post('/household/categories', [CategoryController::class, 'store'])->name('household.categories.store');
     Route::get('/household/categories', [CategoryController::class, 'index'])->name('household.categories.index');
     Route::patch('/household/categories/{category}', [CategoryController::class, 'update'])->name('household.categories.update');
+    Route::post('/household/categories/{category}/archive', [CategoryController::class, 'archive'])->name('household.categories.archive');
+    Route::post('/household/categories/{category}/restore', [CategoryController::class, 'restore'])->name('household.categories.restore');
     Route::post('/household/category-groups', [CategoryGroupController::class, 'store'])->name('household.category-groups.store');
     Route::patch('/household/category-groups/{categoryGroup}', [CategoryGroupController::class, 'update'])->name('household.category-groups.update');
 

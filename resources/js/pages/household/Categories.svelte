@@ -44,9 +44,18 @@
         direction: Direction;
         categories: Category[];
     };
+    type ArchivedCategory = {
+        id: string;
+        name: string;
+        icon: string | null;
+        kind: string;
+        group_name: string | null;
+        direction: Direction | null;
+    };
 
-    let { groups }: { groups: CategoryGroup[] } = $props();
+    let { groups, archivedCategories }: { groups: CategoryGroup[]; archivedCategories: ArchivedCategory[] } = $props();
     let direction = $state<Direction>('expense');
+    let showArchivedCategories = $state(false);
     let groupDialogOpen = $state(false);
     let editingGroupId = $state<string | null>(null);
     let groupName = $state('');
@@ -68,6 +77,7 @@
         { key: 'transfer', label: 'Transfers' },
     ];
     const visibleGroups = $derived(groups.filter((group) => group.direction === direction));
+    const visibleArchivedCategories = $derived(archivedCategories.filter((category) => category.direction === direction));
     const editingCategory = $derived(
         visibleGroups.flatMap((group) => group.categories).find((category) => category.id === editingCategoryId),
     );
@@ -149,6 +159,14 @@
 
         router.post(CategoryController.store.url(), payload, options);
     }
+
+    function archiveCategory(category: Category): void {
+        router.post(CategoryController.archive(category.id).url, {}, { preserveScroll: true });
+    }
+
+    function restoreCategory(category: ArchivedCategory): void {
+        router.post(CategoryController.restore(category.id).url, {}, { preserveScroll: true });
+    }
 </script>
 
 <AppHead title="Categories" />
@@ -227,6 +245,18 @@
                                 >
                                     Edit
                                 </Button>
+                                {#if category.kind === 'standard'}
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        class="text-muted-foreground hover:text-destructive"
+                                        onclick={() => archiveCategory(category)}
+                                        data-test="archive-category-{category.id}"
+                                    >
+                                        Archive
+                                    </Button>
+                                {/if}
                             </div>
                         {:else}
                             <p class="rounded-xl bg-card px-4 py-5 text-sm text-muted-foreground">No categories in this group yet.</p>
@@ -246,6 +276,43 @@
                 </section>
             {/each}
         </div>
+    {/if}
+
+    {#if visibleArchivedCategories.length > 0}
+        <section class="rounded-2xl border border-border bg-card p-4 sm:p-5" data-test="archived-categories">
+            <button
+                type="button"
+                class="flex w-full items-center justify-between text-left text-sm font-medium"
+                onclick={() => (showArchivedCategories = !showArchivedCategories)}
+                aria-expanded={showArchivedCategories}
+                data-test="toggle-archived-categories"
+            >
+                <span>Archived categories ({visibleArchivedCategories.length})</span>
+                <span aria-hidden="true">{showArchivedCategories ? '▲' : '▼'}</span>
+            </button>
+            {#if showArchivedCategories}
+                <p class="mt-2 text-sm text-muted-foreground">
+                    Archived categories keep their existing transactions and budget history. Restore one to use it again.
+                </p>
+                <ul class="mt-3 flex flex-col gap-2 text-sm">
+                    {#each visibleArchivedCategories as category (category.id)}
+                        <li class="flex items-center justify-between gap-4 border-t pt-2" data-test="archived-category-row-{category.id}">
+                            <span class="min-w-0 truncate">
+                                {category.icon ?? '◦'} {category.name} · {category.group_name ?? 'Category group'}
+                            </span>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onclick={() => restoreCategory(category)}
+                                data-test="restore-category-{category.id}"
+                            >
+                                Restore
+                            </Button>
+                        </li>
+                    {/each}
+                </ul>
+            {/if}
+        </section>
     {/if}
 </div>
 

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Household;
 
 use App\Actions\Categories\CreateCategory;
+use App\Actions\Categories\SetCategoryArchived;
 use App\Actions\Categories\UpdateCategory;
 use App\Concerns\ResolvesHousehold;
 use App\Http\Controllers\Controller;
@@ -22,7 +23,8 @@ class CategoryController extends Controller
 
     public function index(Request $request): Response
     {
-        $groups = $this->household($request)->categoryGroups()
+        $household = $this->household($request);
+        $groups = $household->categoryGroups()
             ->where('archived', false)
             ->with([
                 'categories' => function ($query): void {
@@ -50,8 +52,24 @@ class CategoryController extends Controller
                 ])->values()->all(),
             ])->values();
 
+        $archivedCategories = $household->categories()
+            ->where('archived', true)
+            ->whereHas('group', fn ($query) => $query->where('archived', false))
+            ->with('group:id,name,direction')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Category $category): array => [
+                'id' => $category->id,
+                'name' => $category->name,
+                'icon' => $category->icon,
+                'kind' => $category->kind,
+                'group_name' => $category->group?->name,
+                'direction' => $category->group?->direction,
+            ])->values();
+
         return Inertia::render('household/Categories', [
             'groups' => $groups,
+            'archivedCategories' => $archivedCategories,
         ]);
     }
 
@@ -74,6 +92,24 @@ class CategoryController extends Controller
         $action->handle($request->validated(), $category, $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Category updated.')]);
+
+        return back();
+    }
+
+    public function archive(Request $request, Category $category, SetCategoryArchived $action): RedirectResponse
+    {
+        $action->handle($category, $this->household($request), true);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Category archived.')]);
+
+        return back();
+    }
+
+    public function restore(Request $request, Category $category, SetCategoryArchived $action): RedirectResponse
+    {
+        $action->handle($category, $this->household($request), false);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Category restored.')]);
 
         return back();
     }
