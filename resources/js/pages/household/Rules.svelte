@@ -20,6 +20,7 @@
     import Heading from '@/components/Heading.svelte';
     import InputError from '@/components/InputError.svelte';
     import { Button } from '@/components/ui/button';
+    import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
     import { Input } from '@/components/ui/input';
     import { Label } from '@/components/ui/label';
 
@@ -288,7 +289,7 @@
                             <td class="px-4 py-3">
                                 <div class="flex justify-end gap-2">
                                     <Button type="button" variant="outline" onclick={() => apply(rule)} data-test="apply-rule">Apply now</Button>
-                                    <Button type="button" variant="ghost" onclick={() => editRule(rule)}>Edit</Button>
+                                    <Button type="button" variant="ghost" onclick={() => editRule(rule)} data-test="edit-rule">Edit</Button>
                                     <Button type="button" variant="ghost" onclick={() => remove(rule)}>Delete</Button>
                                 </div>
                             </td>
@@ -299,84 +300,88 @@
         </div>
     {/if}
 
-    {#if showForm}
-        <div class="max-w-lg space-y-4 rounded-xl border p-4" data-test="rule-form">
-            <h2 class="font-semibold">{form.id ? 'Edit rule' : 'Add rule'}</h2>
-            <ErrorSummary errors={Object.entries(errors).map(([fieldId, message]) => ({ fieldId, message }))} />
+    <Dialog bind:open={showForm}>
+        <DialogContent class="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-xl" data-test="rule-form">
+            <DialogTitle>{form.id ? 'Edit rule' : 'Add rule'}</DialogTitle>
+            <DialogDescription>
+                Edit how this rule matches and what it does. Use Apply now on the rule row to update past transactions.
+            </DialogDescription>
+            <div class="mt-4 space-y-4">
+                <ErrorSummary errors={Object.entries(errors).map(([fieldId, message]) => ({ fieldId, message }))} />
 
-            <div class="grid gap-2">
-                <Label for="rule-name">Name (optional)</Label>
-                <Input id="rule-name" bind:value={form.name} placeholder="Groceries" />
-            </div>
-            <div class="grid gap-2">
-                <Label for="rule-pattern">Matches payee containing</Label>
-                <Input id="rule-pattern" bind:value={form.pattern} placeholder="loblaws" />
-                <InputError message={errors.pattern} />
-            </div>
-            <div class="grid gap-2">
-                <Label for="rule-rename">Rename to (optional)</Label>
-                <Input id="rule-rename" bind:value={form.rename_to} placeholder="Loblaws" />
-            </div>
-            <div class="grid gap-2">
-                <Label for="rule-category">Set category</Label>
-                <select id="rule-category" class={selectClass} bind:value={form.category_id}>
-                    <option value="">(no change)</option>
-                    {#each categories as category (category.id)}
-                        <option value={category.id}>{category.name}</option>
-                    {/each}
-                </select>
-            </div>
-            <div class="flex flex-col gap-2">
-                <label class="flex items-center gap-2 text-sm">
-                    <input type="checkbox" bind:checked={form.hide_from_reports} /> Hide matches from reports
-                </label>
-                <label class="flex items-center gap-2 text-sm">
-                    <input type="checkbox" bind:checked={form.mark_for_review} /> Mark matches for review
-                </label>
-                <label class="flex items-center gap-2 text-sm">
-                    <input type="checkbox" bind:checked={form.enabled} /> Enabled
-                </label>
-                <label class="flex items-center gap-2 text-sm">
-                    <input type="checkbox" bind:checked={form.auto_apply} /> Suggest automatically on new entries
-                </label>
-            </div>
+                <div class="grid gap-2">
+                    <Label for="rule-name">Name (optional)</Label>
+                    <Input id="rule-name" bind:value={form.name} placeholder="Groceries" />
+                </div>
+                <div class="grid gap-2">
+                    <Label for="rule-pattern">Matches payee containing</Label>
+                    <Input id="rule-pattern" bind:value={form.pattern} placeholder="loblaws" />
+                    <InputError message={errors.pattern} />
+                </div>
+                <div class="grid gap-2">
+                    <Label for="rule-rename">Rename to (optional)</Label>
+                    <Input id="rule-rename" bind:value={form.rename_to} placeholder="Loblaws" />
+                </div>
+                <div class="grid gap-2">
+                    <Label for="rule-category">Set category</Label>
+                    <select id="rule-category" class={selectClass} bind:value={form.category_id}>
+                        <option value="">(no change)</option>
+                        {#each categories as category (category.id)}
+                            <option value={category.id}>{category.name}</option>
+                        {/each}
+                    </select>
+                </div>
+                <div class="flex flex-col gap-2">
+                    <label class="flex items-center gap-2 text-sm">
+                        <input type="checkbox" bind:checked={form.hide_from_reports} /> Hide matches from reports
+                    </label>
+                    <label class="flex items-center gap-2 text-sm">
+                        <input type="checkbox" bind:checked={form.mark_for_review} /> Mark matches for review
+                    </label>
+                    <label class="flex items-center gap-2 text-sm">
+                        <input type="checkbox" bind:checked={form.enabled} /> Enabled
+                    </label>
+                    <label class="flex items-center gap-2 text-sm">
+                        <input type="checkbox" bind:checked={form.auto_apply} /> Suggest automatically on new entries
+                    </label>
+                </div>
 
-            <div class="flex items-center gap-2">
-                <Button type="button" variant="outline" onclick={preview} data-test="preview-rule">
-                    {previewLoading ? 'Checking…' : 'Preview matches'}
-                </Button>
-                {#if previewTotal !== null}
-                    <span class="text-sm text-muted-foreground">{previewTotal} matching transaction(s)</span>
+                <div class="flex flex-wrap items-center gap-2">
+                    <Button type="button" variant="outline" onclick={preview} data-test="preview-rule">
+                        {previewLoading ? 'Checking…' : 'Preview matches'}
+                    </Button>
+                    {#if previewTotal !== null}
+                        <span class="text-sm text-muted-foreground">{previewTotal} matching transaction(s)</span>
+                    {/if}
+                </div>
+
+                {#if previewRows.length > 0}
+                    <div class="overflow-x-auto rounded-lg border" data-test="rule-preview">
+                        <table class="w-full text-xs">
+                            <thead class="bg-muted/50 text-left">
+                                <tr>
+                                    <th class="px-3 py-2">Date</th>
+                                    <th class="px-3 py-2">Payee</th>
+                                    <th class="px-3 py-2">Category</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {#each previewRows as row (row.id)}
+                                    <tr class="border-t">
+                                        <td class="px-3 py-2">{row.date}</td>
+                                        <td class="px-3 py-2">{row.payee_before} → {row.payee_after}</td>
+                                        <td class="px-3 py-2">{row.category_before ?? '—'} → {row.category_after ?? '—'}</td>
+                                    </tr>
+                                {/each}
+                            </tbody>
+                        </table>
+                    </div>
                 {/if}
             </div>
-
-            {#if previewRows.length > 0}
-                <div class="overflow-x-auto rounded-lg border" data-test="rule-preview">
-                    <table class="w-full text-xs">
-                        <thead class="bg-muted/50 text-left">
-                            <tr>
-                                <th class="px-3 py-2">Date</th>
-                                <th class="px-3 py-2">Payee</th>
-                                <th class="px-3 py-2">Category</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {#each previewRows as row (row.id)}
-                                <tr class="border-t">
-                                    <td class="px-3 py-2">{row.date}</td>
-                                    <td class="px-3 py-2">{row.payee_before} → {row.payee_after}</td>
-                                    <td class="px-3 py-2">{row.category_before ?? '—'} → {row.category_after ?? '—'}</td>
-                                </tr>
-                            {/each}
-                        </tbody>
-                    </table>
-                </div>
-            {/if}
-
-            <div class="flex justify-end gap-2">
+            <DialogFooter>
                 <Button type="button" variant="ghost" onclick={() => (showForm = false)}>Cancel</Button>
                 <Button type="button" onclick={save} data-test="submit-rule">Save rule</Button>
-            </div>
-        </div>
-    {/if}
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
 </div>
