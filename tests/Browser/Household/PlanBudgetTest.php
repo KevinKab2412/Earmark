@@ -112,6 +112,52 @@ it('keeps the move budget panel inside phone and tablet viewports', function () 
     }
 });
 
+it('marks negative left to budget and warns when actual spending exceeds earned income', function () {
+    $this->travelTo('2026-11-01 12:00:00');
+
+    $user = actingAsOwner();
+    $household = $user->household();
+    $paychecks = $household->categories()->where('name', 'Paychecks')->firstOrFail();
+    $travel = $household->categories()->where('name', 'Travel')->firstOrFail();
+    $paychecks->budgetPlans()->whereDate('effective_month', '2026-11-01')->update(['planned_amount' => 50000]);
+    $travel->budgetPlans()->whereDate('effective_month', '2026-11-01')->update(['planned_amount' => 51000]);
+    $account = Account::factory()->create(['household_id' => $household->id]);
+
+    Transaction::factory()->create([
+        'household_id' => $household->id,
+        'account_id' => $account->id,
+        'category_id' => $paychecks->id,
+        'amount' => 10000,
+        'date' => '2026-11-01',
+        'created_by_user_id' => $user->id,
+    ]);
+
+    $budgetUrl = '/household/plan?year=2026&month=11';
+    $warning = 'You’ve spent more than you’ve earned in November 2026.';
+
+    visit($budgetUrl)
+        ->assertAttribute('@left-to-budget-amount', 'class', 'mt-1 text-3xl font-semibold tabular-nums text-red-700 dark:text-red-400')
+        ->assertSeeIn('[data-test="planned-expenses-summary-value"]', '$510.00')
+        ->assertAttribute('@planned-expenses-summary-value', 'class', 'tabular-nums font-semibold text-red-700 dark:text-red-400')
+        ->assertDontSee($warning);
+
+    Transaction::factory()->create([
+        'household_id' => $household->id,
+        'account_id' => $account->id,
+        'category_id' => $travel->id,
+        'amount' => -12000,
+        'date' => '2026-11-02',
+        'created_by_user_id' => $user->id,
+    ]);
+
+    visit($budgetUrl)
+        ->assertVisible('@month-overspending-warning')
+        ->assertSeeIn('@month-overspending-warning', $warning)
+        ->assertSeeIn('@monthly-spent-actual', '-$120.00')
+        ->assertAttribute('@monthly-spent-actual', 'class', 'tabular-nums font-semibold text-red-700 dark:text-red-400')
+        ->assertNoJavaScriptErrors();
+});
+
 it('moves budget from an income category to an expense category', function () {
     $user = actingAsOwner();
     $household = $user->household();
