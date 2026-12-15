@@ -701,7 +701,7 @@
                 <div class="mb-1 flex justify-between text-xs text-muted-foreground">
                     <span>Spent</span>
                     <span
-                        class="tabular-nums {(isPastBudgetMonth ? spendingExceedsEarnings : spendingExceedsBudgetableIncome) ? 'font-semibold text-red-700 dark:text-red-400' : ''}"
+                        class="tabular-nums{(isPastBudgetMonth ? spendingExceedsEarnings : spendingExceedsBudgetableIncome) ? ' font-semibold text-red-700 dark:text-red-400' : ''}"
                         data-test="monthly-spent-actual"
                     >
                         {budgetSummary.expenses.actual}

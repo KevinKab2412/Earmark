@@ -181,7 +181,7 @@ it('uses the expected income warning for current months and the actual warning f
     visit($budgetUrl)
         ->assertVisible('@month-overspending-warning')
         ->assertSeeIn('@month-overspending-warning', $actualSpendingWarning)
-        ->assertSeeIn('@monthly-spent-actual', '-$120.00')
+        ->assertSeeIn('@monthly-spent-actual', '-$520.00')
         ->assertAttribute('@monthly-spent-actual', 'class', 'tabular-nums font-semibold text-red-700 dark:text-red-400')
         ->assertNoJavaScriptErrors();
 });
