@@ -157,3 +157,57 @@ it('creates category groups and budgets individual categories by month', functio
         'category_group_id' => $diningId,
     ]);
 });
+
+it('orders expense groups and categories by planned amount and separates savings goals', function () {
+    $this->travelTo('2026-11-01 12:00:00');
+
+    $user = actingAsOwner();
+    $household = $user->household();
+    $plannedAmounts = [
+        'Rent or Mortgage' => 60000,
+        'Home Supplies' => 15000,
+        'Repairs and Maintenance' => 10000,
+        'Gas' => 75000,
+        'Auto Maintenance' => 15000,
+        'Public Transit' => 10000,
+        'Groceries' => 50000,
+        'Restaurants' => 30000,
+        'Coffee Shops' => 2000,
+        'Loan Payments' => 35000,
+        'Electricity' => 10000,
+        'Internet' => 7000,
+        'Phone' => 3000,
+        'Emergency Fund' => 80000,
+        'Home Down Payment' => 10000,
+        'Vacation' => 2000,
+    ];
+
+    foreach ($plannedAmounts as $categoryName => $plannedAmount) {
+        $category = $household->categories()->where('name', $categoryName)->firstOrFail();
+        expect($category->budgetPlans()
+            ->whereDate('effective_month', '2026-11-01')
+            ->update(['planned_amount' => $plannedAmount]))
+            ->toBe(1);
+    }
+
+    $page = visit('/household/plan?year=2026&month=11')
+        ->waitForText('Savings Goals');
+    $state = $page->script('JSON.stringify({sectionKeys:[...document.querySelectorAll("[data-section-key]")].map(section=>section.dataset.sectionKey),expenseGroups:[...document.querySelectorAll("[data-section-key=expense] [data-test=category-group]")].map(group=>({name:group.querySelector(":scope > div button span:nth-child(2)")?.textContent.trim(),categories:[...group.querySelectorAll("[data-test=category-budget-row]")].map(row=>row.querySelector("a span.truncate")?.textContent.trim())})),savingsGroups:[...document.querySelectorAll("[data-section-key=savings] [data-test=category-group]")].map(group=>({name:group.querySelector(":scope > div button span:nth-child(2)")?.textContent.trim(),categories:[...group.querySelectorAll("[data-test=category-budget-row]")].map(row=>row.querySelector("a span.truncate")?.textContent.trim())}))})');
+    $actual = is_string($state) ? json_decode($state, true) : null;
+
+    expect($actual)->toBeArray()
+        ->and($actual['sectionKeys'])->toBe(['income', 'expense', 'savings', 'transfer'])
+        ->and(array_column($actual['expenseGroups'], 'name'))->toBe([
+            'Transportation',
+            'Housing',
+            'Food & Dining',
+            'Debt',
+            'Bills',
+            'Lifestyle',
+            'Health & Wellness',
+            'Other',
+        ])
+        ->and($actual['expenseGroups'][0]['categories'])->toBe(['Gas', 'Auto Maintenance', 'Public Transit'])
+        ->and(array_column($actual['savingsGroups'], 'name'))->toBe(['Savings Goals'])
+        ->and($actual['savingsGroups'][0]['categories'])->toBe(['Emergency Fund', 'Home Down Payment', 'Vacation']);
+});

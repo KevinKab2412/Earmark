@@ -108,7 +108,7 @@
     );
 
     type BudgetSection = {
-        key: 'income' | 'expense' | 'transfer';
+        key: 'income' | 'expense' | 'savings' | 'transfer';
         label: string;
         groups: Group[];
     };
@@ -117,16 +117,26 @@
         const buckets: Record<BudgetSection['key'], Group[]> = {
             income: [],
             expense: [],
+            savings: [],
             transfer: [],
         };
 
         for (const group of groups) {
-            buckets[sectionKey(group)].push(group);
+            const key = sectionKey(group);
+            const groupForDisplay = key === 'expense' || key === 'savings'
+                ? { ...group, categories: [...group.categories].sort((left, right) => right.planned_cents - left.planned_cents) }
+                : group;
+
+            buckets[key].push(groupForDisplay);
         }
+
+        buckets.expense.sort((left, right) => right.planned_cents - left.planned_cents);
+        buckets.savings.sort((left, right) => right.planned_cents - left.planned_cents);
 
         return ([
             { key: 'income', label: 'Income', groups: buckets.income },
             { key: 'expense', label: 'Expenses', groups: buckets.expense },
+            { key: 'savings', label: 'Savings Goals', groups: buckets.savings },
             { key: 'transfer', label: 'Transfers', groups: buckets.transfer },
         ] satisfies BudgetSection[]).filter((section) => section.groups.length > 0);
     });
@@ -316,6 +326,10 @@
     }
 
     function sectionKey(group: Group): BudgetSection['key'] {
+        if (group.direction === 'expense' && group.name.trim().toLowerCase() === 'savings goals') {
+            return 'savings';
+        }
+
         return group.direction;
     }
 
@@ -516,7 +530,7 @@
             </div>
         {:else}
             {#each budgetSections as section (section.key)}
-                <section class="border-b last:border-b-0">
+                <section class="border-b last:border-b-0" data-test="budget-section-{section.key}" data-section-key={section.key}>
                     <div class="{planRow} border-b border-border bg-card py-2 text-sm font-semibold">
                         <button type="button" class="flex min-w-0 items-center gap-2 text-left" onclick={() => toggleSection(section.key)} aria-expanded={!collapsedSections.includes(section.key)}>
                             <span class="text-muted-foreground">{collapsedSections.includes(section.key) ? '▸' : '▾'}</span>
@@ -535,7 +549,7 @@
 
                     {#if !collapsedSections.includes(section.key)}
                         {#each section.groups as group (group.id)}
-                <section class="border-b last:border-b-0" data-test="category-group">
+                <section class="border-b last:border-b-0" data-test="category-group" data-category-group-id={group.id}>
                     <div class="{planRow} bg-muted/40 py-2">
                         <button type="button" class="flex min-w-0 items-center gap-2 text-left" onclick={() => toggleGroup(group.id)} aria-expanded={!collapsedGroups.includes(group.id)}>
                             <span class="text-muted-foreground">{collapsedGroups.includes(group.id) ? '▸' : '▾'}</span>
