@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Household;
 
+use App\Actions\Dashboard\UpdateOverviewCards;
 use App\Concerns\ResolvesHousehold;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Household\UpdateOverviewCardsRequest;
@@ -258,10 +259,9 @@ class DashboardController extends Controller
         return $series;
     }
 
-    public function updateCards(UpdateOverviewCardsRequest $request): RedirectResponse
+    public function updateCards(UpdateOverviewCardsRequest $request, UpdateOverviewCards $action): RedirectResponse
     {
-        $household = $this->household($request);
-        $household->update(['overview_cards' => $request->validated('cards')]);
+        $action->handle($this->household($request), $request->validated('cards'));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Overview updated.')]);
 

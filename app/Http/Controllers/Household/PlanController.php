@@ -7,6 +7,7 @@ use App\Actions\Categories\CreateCategoryGroup;
 use App\Actions\Categories\MoveBudgetFunds;
 use App\Actions\Categories\SetCategoryBudgetPlan;
 use App\Actions\Categories\SetCategoryRollover;
+use App\Actions\Plan\ExportPlanCsv;
 use App\Concerns\ResolvesHousehold;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Household\MoveCategoryBudgetRequest;
@@ -189,57 +190,12 @@ class PlanController extends Controller
         ]);
     }
 
-    public function export(Request $request): StreamedResponse
+    public function export(Request $request, ExportPlanCsv $action): StreamedResponse
     {
-        $household = $this->household($request);
-        $cursor = $this->cursor($request);
-        $groups = $household->categoryGroups()
-            ->where('archived', false)
-            ->with(['categories' => function ($query): void {
-                $query->where('archived', false)->with('group:id,direction')->orderBy('sort_order')->orderBy('name');
-            }])
-            ->orderBy('sort_order')
-            ->orderBy('name')
-            ->get();
-        $filename = sprintf('plan-%04d-%02d.csv', $cursor->year, $cursor->month);
+        ['filename' => $filename, 'csv' => $csv] = $action->handle($this->household($request), $this->cursor($request));
 
-        return response()->streamDownload(function () use ($groups, $cursor): void {
-            $handle = fopen('php://output', 'w');
-
-            if ($handle === false) {
-                return;
-            }
-
-            fputcsv($handle, ['Section', 'Group', 'Category', 'Planned', 'Actual', 'Remaining']);
-
-            $summaries = $this->budget->summariesForMonth(
-                $groups->flatMap(fn (CategoryGroup $group) => $group->categories),
-                $cursor->year,
-                $cursor->month,
-            );
-
-            foreach ($groups as $group) {
-                foreach ($group->categories as $category) {
-                    $summary = $summaries[$category->id];
-                    $budgetable = $category->isBudgetable();
-                    $section = match ($category->direction) {
-                        'income' => 'Income',
-                        'expense' => 'Expenses',
-                        default => 'Transfers',
-                    };
-
-                    fputcsv($handle, [
-                        $section,
-                        $group->name,
-                        $category->name,
-                        Money::format($summary['planned_amount']),
-                        Money::format($summary['activity']),
-                        $budgetable ? Money::format($summary['available']) : '',
-                    ]);
-                }
-            }
-
-            fclose($handle);
+        return response()->streamDownload(function () use ($csv): void {
+            echo $csv;
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 

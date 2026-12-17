@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Household;
 
+use App\Actions\Transactions\DeleteTransfer;
 use App\Actions\Transactions\TransferFunds;
 use App\Actions\Transactions\UpdateTransfer;
 use App\Concerns\ResolvesHousehold;
@@ -116,13 +117,9 @@ class TransferController extends Controller
         return to_route('household.transfers.index');
     }
 
-    public function destroy(Request $request, Transaction $transaction): RedirectResponse
+    public function destroy(Request $request, Transaction $transaction, DeleteTransfer $action): RedirectResponse
     {
-        $household = $this->household($request);
-
-        abort_unless($transaction->household_id === $household->id && $transaction->transfer_pair_id, 403);
-
-        $transaction->delete();
+        $action->handle($transaction, $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Transfer deleted.')]);
 

@@ -3,7 +3,8 @@
 namespace App\Http\Controllers\Household;
 
 use App\Actions\Import\PromoteStatementImport;
-use App\Actions\Import\StageStatementImport;
+use App\Actions\Import\StageCsvStatementImport;
+use App\Actions\Import\StageStructuredStatementImport;
 use App\Actions\Import\UpdateStatementReview;
 use App\Concerns\ResolvesHousehold;
 use App\Http\Controllers\Controller;
@@ -13,14 +14,11 @@ use App\Http\Requests\Household\UpdateStatementReviewRequest;
 use App\Models\StagedTransaction;
 use App\Models\StatementUpload;
 use App\Services\Import\CsvImportNormalizer;
-use App\Services\Import\OfxImportNormalizer;
-use App\Services\Import\QifImportNormalizer;
 use App\Services\Import\TransferMatchSuggestionService;
 use App\Support\Import\NormalizationResult;
 use App\Support\Money;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -29,9 +27,6 @@ class ImportController extends Controller
     use ResolvesHousehold;
 
     public function __construct(
-        private CsvImportNormalizer $normalizer,
-        private OfxImportNormalizer $ofx,
-        private QifImportNormalizer $qif,
         private TransferMatchSuggestionService $transferMatches,
     ) {}
 
@@ -47,55 +42,18 @@ class ImportController extends Controller
         ]);
     }
 
-    public function store(StoreStatementImportRequest $request, StageStatementImport $action): RedirectResponse
+    public function store(StoreStatementImportRequest $request, StageCsvStatementImport $action): RedirectResponse
     {
-        $household = $this->household($request);
-        $validated = $request->validated();
-
-        $result = $this->normalizer->normalize($validated['rows'], $validated['mapping']);
-
-        $upload = $action->handle([
-            'account_id' => $validated['account_id'],
-            'source' => $validated['source'],
-            'original_filename' => $validated['file']['name'],
-            'file_sha256' => $validated['file']['sha256'],
-            'file_size_bytes' => $validated['file']['size'],
-            'parser_version' => CsvImportNormalizer::PARSER_VERSION,
-        ], $result->drafts, $request->user(), $household);
+        ['upload' => $upload, 'result' => $result] = $action->handle($request->validated(), $request->user(), $this->household($request));
 
         $this->flashStagingResult($upload, $result);
 
         return to_route('household.import.review', $upload);
     }
 
-    public function storeStructured(StoreStructuredStatementImportRequest $request, StageStatementImport $action): RedirectResponse
+    public function storeStructured(StoreStructuredStatementImportRequest $request, StageStructuredStatementImport $action): RedirectResponse
     {
-        $household = $this->household($request);
-        $validated = $request->validated();
-        $source = $validated['source'];
-
-        $result = $source === 'qif'
-            ? $this->qif->normalize($validated['content'])
-            : $this->ofx->normalize($validated['content']);
-
-        if ($result->drafts === []) {
-            throw ValidationException::withMessages([
-                'content' => __('No transactions found in this file. Check that it is a valid :source export.', ['source' => strtoupper($source)]),
-            ]);
-        }
-
-        $parserVersion = $source === 'qif'
-            ? QifImportNormalizer::PARSER_VERSION
-            : OfxImportNormalizer::PARSER_VERSION;
-
-        $upload = $action->handle([
-            'account_id' => $validated['account_id'],
-            'source' => $source,
-            'original_filename' => $validated['filename'],
-            'file_sha256' => $validated['file_sha256'],
-            'file_size_bytes' => strlen($validated['content']),
-            'parser_version' => $parserVersion,
-        ], $result->drafts, $request->user(), $household);
+        ['upload' => $upload, 'result' => $result] = $action->handle($request->validated(), $request->user(), $this->household($request));
 
         $this->flashStagingResult($upload, $result);
 

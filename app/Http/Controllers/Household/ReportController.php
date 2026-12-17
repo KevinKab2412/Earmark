@@ -2,13 +2,14 @@
 
 namespace App\Http\Controllers\Household;
 
+use App\Actions\Reports\DeleteSavedReport;
+use App\Actions\Reports\ExportReportCsv;
+use App\Actions\Reports\SaveReport;
 use App\Concerns\ResolvesHousehold;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Household\SaveReportRequest;
-use App\Models\Category;
 use App\Models\Household;
 use App\Models\SavedReport;
-use App\Services\CategoryBudgetService;
 use App\Services\NetWorth\SnapshotService;
 use App\Services\Reporting\ReportingService;
 use App\Support\Money;
@@ -23,18 +24,16 @@ class ReportController extends Controller
 {
     use ResolvesHousehold;
 
-    private const TYPES = ['cash_flow', 'spending', 'income', 'budget', 'net_worth'];
-
     public function __construct(
         private ReportingService $reporting,
-        private CategoryBudgetService $budget,
         private SnapshotService $snapshot,
+        private ExportReportCsv $exportCsv,
     ) {}
 
     public function index(Request $request): Response
     {
         $household = $this->household($request);
-        $type = in_array($request->query('type'), self::TYPES, true) ? $request->query('type') : 'cash_flow';
+        $type = in_array($request->query('type'), ExportReportCsv::TYPES, true) ? $request->query('type') : 'cash_flow';
         $filters = $this->filters($request);
 
         return Inertia::render('household/Reports', [
@@ -58,53 +57,36 @@ class ReportController extends Controller
                 ->orderBy('name')
                 ->toBase()
                 ->get(['id', 'name']),
-            'types' => self::TYPES,
+            'types' => ExportReportCsv::TYPES,
         ]);
     }
 
     public function export(Request $request): HttpResponse
     {
         $household = $this->household($request);
-        $type = in_array($request->query('type'), self::TYPES, true) ? $request->query('type') : 'cash_flow';
+        $type = in_array($request->query('type'), ExportReportCsv::TYPES, true) ? $request->query('type') : 'cash_flow';
         $filters = $this->filters($request);
 
-        [$headers, $rows] = $this->csvRows($household, $type, $filters);
-
-        $handle = fopen('php://temp', 'r+');
-        fputcsv($handle, $headers);
-        foreach ($rows as $row) {
-            fputcsv($handle, $row);
-        }
-        rewind($handle);
-        $csv = (string) stream_get_contents($handle);
-        fclose($handle);
+        ['filename' => $filename, 'csv' => $csv] = $this->exportCsv->handle($household, $type, $filters);
 
         return response($csv, 200, [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="'.$type.'-report.csv"',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
         ]);
     }
 
-    public function store(SaveReportRequest $request): RedirectResponse
+    public function store(SaveReportRequest $request, SaveReport $action): RedirectResponse
     {
-        $household = $this->household($request);
-
-        SavedReport::query()->create([
-            ...$request->validated(),
-            'household_id' => $household->id,
-            'created_by_user_id' => $request->user()->id,
-        ]);
+        $action->handle($request->validated(), $request->user(), $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Report saved.')]);
 
         return back();
     }
 
-    public function destroy(Request $request, SavedReport $savedReport): RedirectResponse
+    public function destroy(Request $request, SavedReport $savedReport, DeleteSavedReport $action): RedirectResponse
     {
-        abort_unless($savedReport->household_id === $this->household($request)->id, 404);
-
-        $savedReport->delete();
+        $action->handle($savedReport, $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Saved report removed.')]);
 
@@ -135,7 +117,7 @@ class ReportController extends Controller
         return match ($type) {
             'spending' => ['rows' => $this->formatCategory($this->reporting->byCategory($household, $filters, 'expense'))],
             'income' => ['rows' => $this->formatCategory($this->reporting->byCategory($household, $filters, 'income'))],
-            'budget' => ['rows' => $this->budgetRows($household, $filters)],
+            'budget' => ['rows' => $this->exportCsv->budgetRows($household, $filters)],
             'net_worth' => ['rows' => collect($this->snapshot->history($household, 12))->map(fn (array $p): array => [
                 'label' => $p['date'],
                 'value' => Money::format($p['total_net_worth_cents']),
@@ -181,50 +163,5 @@ class ReportController extends Controller
             'label' => $r['category'],
             'value' => Money::format($r['total_cents']),
         ])->all();
-    }
-
-    /**
-     * @param  array<string, mixed>  $filters
-     * @return list<array{label: string, value: string}>
-     */
-    private function budgetRows(Household $household, array $filters): array
-    {
-        $categories = $household->categories()
-            ->where('archived', false)
-            ->whereHas('group', fn ($query) => $query->whereIn('direction', ['income', 'expense']))
-            ->with('group:id,direction')
-            ->orderBy('name')
-            ->get();
-        $summaries = $this->budget->summariesForMonth($categories, $filters['year'], $filters['month']);
-
-        return $categories->map(fn (Category $category): array => [
-            'label' => $category->name,
-            'value' => Money::format($summaries[$category->id]['available']),
-        ])->all();
-    }
-
-    /**
-     * @param  array<string, mixed>  $filters
-     * @return array{0: list<string>, 1: list<list<string>>}
-     */
-    private function csvRows(Household $household, string $type, array $filters): array
-    {
-        if (in_array($type, ['spending', 'income'], true)) {
-            $rows = $this->reporting->byCategory($household, $filters, $type === 'income' ? 'income' : 'expense');
-
-            return [['Category', 'Amount'], collect($rows)->map(fn (array $r): array => [$r['category'], Money::format($r['total_cents'])])->all()];
-        }
-
-        if ($type === 'net_worth') {
-            return [['Month', 'Total'], collect($this->snapshot->history($household, 12))->map(fn (array $p): array => [$p['date'], Money::format($p['total_net_worth_cents'])])->all()];
-        }
-
-        if ($type === 'budget') {
-            return [['Category', 'Available'], collect($this->budgetRows($household, $filters))->map(fn (array $r): array => [$r['label'], $r['value']])->all()];
-        }
-
-        return [['Date', 'Account', 'Payee', 'Category', 'Amount'], collect($this->reporting->drilldown($household, $filters))->map(fn (array $r): array => [
-            $r['date'], $r['account'] ?? '', $r['payee'], $r['category'] ?? '', Money::format($r['amount_cents']),
-        ])->all()];
     }
 }

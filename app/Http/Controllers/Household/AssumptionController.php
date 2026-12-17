@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Household;
 
+use App\Actions\Assumptions\OverrideAssumption;
 use App\Concerns\ResolvesHousehold;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Household\OverrideAssumptionRequest;
@@ -50,17 +51,9 @@ class AssumptionController extends Controller
         ]);
     }
 
-    public function store(OverrideAssumptionRequest $request): RedirectResponse
+    public function store(OverrideAssumptionRequest $request, OverrideAssumption $action): RedirectResponse
     {
-        $household = $this->household($request);
-
-        Assumption::query()->create([
-            ...$request->validated(),
-            'household_id' => $household->id,
-            'jurisdiction' => 'CA',
-            'catalogue_version' => 'household-override',
-            'created_by_user_id' => $request->user()->id,
-        ]);
+        $action->handle($request->validated(), $request->user(), $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Assumption override saved.')]);
 

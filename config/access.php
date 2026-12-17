@@ -21,4 +21,19 @@ return [
 
     'first_user_password' => env('EARMARK_FIRST_USER_PASSWORD'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | MCP Server Access
+    |--------------------------------------------------------------------------
+    |
+    | The /mcp/earmark endpoint accepts one static bearer token and acts as the
+    | account with MCP_USER_EMAIL, which must also be on the allowlist above.
+    | An empty token rejects every request (fail closed).
+    |
+    */
+
+    'mcp_bearer_token' => (string) env('MCP_BEARER_TOKEN', ''),
+
+    'mcp_user_email' => mb_strtolower(trim((string) env('MCP_USER_EMAIL', ''))),
+
 ];

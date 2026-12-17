@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Household;
 
 use App\Actions\Scenarios\CreateScenario;
+use App\Actions\Scenarios\DeleteScenario;
 use App\Concerns\ResolvesHousehold;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Household\StoreScenarioRequest;
@@ -52,11 +53,9 @@ class ScenarioController extends Controller
         return to_route('household.scenarios.index');
     }
 
-    public function destroy(Request $request, Scenario $scenario): RedirectResponse
+    public function destroy(Request $request, Scenario $scenario, DeleteScenario $action): RedirectResponse
     {
-        abort_unless($scenario->household_id === $this->household($request)->id, 404);
-
-        $scenario->delete();
+        $action->handle($scenario, $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Scenario removed.')]);
 

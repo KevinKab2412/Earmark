@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers\Household;
 
+use App\Actions\Holdings\CreateHolding;
+use App\Actions\Holdings\DeleteHolding;
+use App\Actions\Holdings\UpdateHolding;
 use App\Concerns\ResolvesHousehold;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Household\StoreHoldingRequest;
@@ -69,36 +72,27 @@ class HoldingController extends Controller
         ]);
     }
 
-    public function store(StoreHoldingRequest $request): RedirectResponse
+    public function store(StoreHoldingRequest $request, CreateHolding $action): RedirectResponse
     {
-        $household = $this->household($request);
-
-        Holding::query()->create([
-            ...$request->validated(),
-            'household_id' => $household->id,
-            'currency' => 'CAD',
-            'created_by_user_id' => $request->user()->id,
-        ]);
+        $action->handle($request->validated(), $request->user(), $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Holding added.')]);
 
         return to_route('household.holdings.index');
     }
 
-    public function update(UpdateHoldingRequest $request, Holding $holding): RedirectResponse
+    public function update(UpdateHoldingRequest $request, Holding $holding, UpdateHolding $action): RedirectResponse
     {
-        $holding->update($request->validated());
+        $action->handle($holding, $request->validated());
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Holding updated.')]);
 
         return back();
     }
 
-    public function destroy(Request $request, Holding $holding): RedirectResponse
+    public function destroy(Request $request, Holding $holding, DeleteHolding $action): RedirectResponse
     {
-        abort_unless($holding->household_id === $this->household($request)->id, 404);
-
-        $holding->delete();
+        $action->handle($holding, $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Holding removed.')]);
 
