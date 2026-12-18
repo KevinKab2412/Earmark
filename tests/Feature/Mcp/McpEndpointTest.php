@@ -2,6 +2,7 @@
 
 use App\Mcp\Servers\EarmarkServer;
 use App\Models\User;
+use Laravel\Passport\Passport;
 
 function mcpInitialize(): array
 {
@@ -14,42 +15,64 @@ function mcpInitialize(): array
 }
 
 beforeEach(function (): void {
-    config()->set('access.mcp_bearer_token', 'private-mcp-token');
     config()->set('access.mcp_user_email', allowlistedEmail());
     $this->owner = User::factory()->create(['email' => allowlistedEmail()]);
 });
 
-test('the endpoint refuses a request without a bearer token', function () {
-    $this->postJson('/mcp/earmark', mcpInitialize())
-        ->assertUnauthorized()
-        ->assertExactJson(['message' => 'Unauthorized.']);
+test('the endpoint asks an agent without a token to sign in, and says where', function () {
+    $response = $this->postJson('/mcp/earmark', mcpInitialize())->assertUnauthorized();
+
+    expect($response->headers->get('WWW-Authenticate'))
+        ->toContain('Bearer')
+        ->toContain('resource_metadata="'.url('/.well-known/oauth-protected-resource/mcp/earmark').'"');
 });
 
-test('the endpoint refuses a wrong bearer token', function () {
-    $this->withToken('wrong-token')->postJson('/mcp/earmark', mcpInitialize())->assertUnauthorized();
+test('the endpoint refuses a token that is not a Passport token', function () {
+    $this->withToken('another-token')->postJson('/mcp/earmark', mcpInitialize())->assertUnauthorized();
 });
 
-test('the endpoint refuses every token while none is configured', function () {
-    config()->set('access.mcp_bearer_token', '');
+test('the endpoint refuses a token that was not approved for MCP use', function () {
+    Passport::actingAs($this->owner, [], 'api');
 
-    $this->withToken('')->postJson('/mcp/earmark', mcpInitialize())->assertUnauthorized();
-    $this->withToken('private-mcp-token')->postJson('/mcp/earmark', mcpInitialize())->assertUnauthorized();
+    $this->postJson('/mcp/earmark', mcpInitialize())->assertForbidden();
 });
 
-test('the endpoint refuses the right token when the account is not on the sign-in allowlist', function () {
+test('the endpoint refuses every account but the configured owner', function () {
+    Passport::actingAs(User::factory()->create(['email' => allowlistedEmail(1)]), ['mcp:use'], 'api');
+
+    $this->postJson('/mcp/earmark', mcpInitialize())->assertForbidden();
+});
+
+test('the endpoint stays closed while no owner is configured', function () {
+    config()->set('access.mcp_user_email', '');
+    Passport::actingAs($this->owner, ['mcp:use'], 'api');
+
+    $this->postJson('/mcp/earmark', mcpInitialize())->assertForbidden();
+});
+
+test('the endpoint refuses the owner once they are off the sign-in allowlist', function () {
     config()->set('access.mcp_user_email', 'not-allowed@example.test');
-    User::factory()->create(['email' => 'not-allowed@example.test']);
+    Passport::actingAs(User::factory()->create(['email' => 'not-allowed@example.test']), ['mcp:use'], 'api');
 
-    $this->withToken('private-mcp-token')->postJson('/mcp/earmark', mcpInitialize())->assertUnauthorized();
+    $this->postJson('/mcp/earmark', mcpInitialize())->assertForbidden();
 });
 
-test('the endpoint initializes and lists its tools with the right token', function () {
-    $this->withToken('private-mcp-token')->postJson('/mcp/earmark', mcpInitialize())
+test('the endpoint matches the owner email regardless of case', function () {
+    config()->set('access.mcp_user_email', mb_strtoupper(allowlistedEmail()));
+    Passport::actingAs($this->owner, ['mcp:use'], 'api');
+
+    $this->postJson('/mcp/earmark', mcpInitialize())->assertOk();
+});
+
+test('the endpoint initializes and lists its tools for the owner', function () {
+    Passport::actingAs($this->owner, ['mcp:use'], 'api');
+
+    $this->postJson('/mcp/earmark', mcpInitialize())
         ->assertOk()
         ->assertJsonPath('result.protocolVersion', '2025-11-25')
         ->assertJsonPath('result.serverInfo.name', 'Earmark');
 
-    $response = $this->withToken('private-mcp-token')
+    $response = $this
         ->withHeader('MCP-Protocol-Version', '2025-11-25')
         ->postJson('/mcp/earmark', ['jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/list'])
         ->assertOk();
@@ -63,8 +86,10 @@ test('the endpoint initializes and lists its tools with the right token', functi
         ->and(collect($response->json('result.tools'))->pluck('name'))->toContain('accounts_read', 'household_data_wipe', 'transfers_delete');
 });
 
-test('a tool call over HTTP acts as the configured account', function () {
-    $this->withToken('private-mcp-token')
+test('a tool call over HTTP acts as the owner', function () {
+    Passport::actingAs($this->owner, ['mcp:use'], 'api');
+
+    $this
         ->withHeader('MCP-Protocol-Version', '2025-11-25')
         ->postJson('/mcp/earmark', [
             'jsonrpc' => '2.0',
@@ -80,4 +105,20 @@ test('a tool call over HTTP acts as the configured account', function () {
         ->assertJsonPath('result.structuredContent.account.name', 'Everyday chequing');
 
     expect($this->owner->household()->accounts()->where('name', 'Everyday chequing')->exists())->toBeTrue();
+});
+
+test('the endpoint refuses the owner\'s browser session cookie, so only an approved agent can call it', function () {
+    $owner = $this->owner;
+
+    $this->actingAs($owner)->withSession(['_token' => 'session-csrf']);
+    $cookie = collect($this->post('/oauth/token/refresh', ['_token' => 'session-csrf'])->assertOk()->headers->getCookies())
+        ->first(fn ($cookie) => $cookie->getName() === 'laravel_token');
+    expect($cookie)->not->toBeNull();
+
+    auth()->forgetGuards();
+    $this->call('POST', '/mcp/earmark', [], ['laravel_token' => $cookie->getValue()], [], [
+        'HTTP_X_CSRF_TOKEN' => 'session-csrf',
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_ACCEPT' => 'application/json, text/event-stream',
+    ], (string) json_encode(mcpInitialize()))->assertForbidden();
 });
