@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\Account;
 use App\Models\User;
 use Illuminate\Support\Str;
@@ -111,6 +112,41 @@ test('a signed-out owner is sent to the login page before they approve', functio
         'code_challenge' => str_repeat('a', 43),
         'code_challenge_method' => 'S256',
     ]))->assertRedirect(route('login'));
+});
+
+test('the approval page opens as a full page when Inertia asks for it after login', function () {
+    $owner = User::factory()->create(['email' => allowlistedEmail()]);
+    $clientId = $this->postJson('/oauth/register', ['client_name' => 'Hermes', 'redirect_uris' => ['http://127.0.0.1:53682/callback']])
+        ->json('client_id');
+    $url = url('/oauth/authorize').'?'.http_build_query([
+        'client_id' => $clientId,
+        'redirect_uri' => 'http://127.0.0.1:53682/callback',
+        'response_type' => 'code',
+        'scope' => 'mcp:use',
+        'state' => 'state-1',
+        'code_challenge' => str_repeat('a', 43),
+        'code_challenge_method' => 'S256',
+    ]);
+
+    // Signed out: the login page remembers where to come back to.
+    $this->get($url)->assertRedirect(route('login'));
+    expect(session('url.intended'))->toStartWith(url('/oauth/authorize').'?')->toContain('client_id='.$clientId);
+
+    // After the Inertia login form, Inertia loads that page in the background. A plain HTML answer would
+    // land in Inertia's sandboxed pop-up, where the Authorize button cannot submit.
+    $response = $this->actingAs($owner)
+        ->withHeaders([
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
+            'X-Requested-With' => 'XMLHttpRequest',
+        ])
+        ->get($url)
+        ->assertStatus(409);
+
+    parse_str((string) parse_url((string) $response->headers->get('X-Inertia-Location'), PHP_URL_QUERY), $location);
+    parse_str((string) parse_url($url, PHP_URL_QUERY), $expected);
+    expect($response->headers->get('X-Inertia-Location'))->toStartWith(url('/oauth/authorize').'?')
+        ->and($location)->toEqualCanonicalizing($expected);
 });
 
 test('the agent stays signed in with its refresh token', function () {
