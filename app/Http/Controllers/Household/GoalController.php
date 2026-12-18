@@ -2,8 +2,9 @@
 
 namespace App\Http\Controllers\Household;
 
-use App\Actions\Categories\SetCategoryRollover;
 use App\Actions\Goals\CreateGoal;
+use App\Actions\Goals\DeleteGoal;
+use App\Actions\Goals\ReorderGoals;
 use App\Actions\Goals\UpdateGoal;
 use App\Concerns\ResolvesHousehold;
 use App\Http\Controllers\Controller;
@@ -14,7 +15,6 @@ use App\Models\Account;
 use App\Models\Category;
 use App\Models\Goal;
 use App\Models\Transaction;
-use App\Models\User;
 use App\Services\Goal\GoalService;
 use App\Support\Money;
 use Illuminate\Http\RedirectResponse;
@@ -28,7 +28,6 @@ class GoalController extends Controller
 
     public function __construct(
         private GoalService $goals,
-        private SetCategoryRollover $setCategoryRollover,
     ) {}
 
     public function index(Request $request): Response
@@ -182,8 +181,7 @@ class GoalController extends Controller
 
     public function store(StoreGoalRequest $request, CreateGoal $action): RedirectResponse
     {
-        $goal = $action->handle($request->validated(), $request->user(), $this->household($request));
-        $this->enableSavingsCategoryRollover($goal, $request->user());
+        $action->handle($request->validated(), $request->user(), $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Goal created.')]);
 
@@ -192,48 +190,26 @@ class GoalController extends Controller
 
     public function update(UpdateGoalRequest $request, Goal $goal, UpdateGoal $action): RedirectResponse
     {
-        $action->handle($goal, $request->validated());
-        $this->enableSavingsCategoryRollover($goal->refresh(), $request->user());
+        $action->handle($goal, $request->validated(), $request->user());
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Goal updated.')]);
 
         return back();
     }
 
-    public function destroy(Request $request, Goal $goal): RedirectResponse
+    public function destroy(Request $request, Goal $goal, DeleteGoal $action): RedirectResponse
     {
-        abort_unless($goal->household_id === $this->household($request)->id, 404);
-
-        $goal->delete();
+        $action->handle($goal, $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Goal removed.')]);
 
         return back();
     }
 
-    public function reorder(ReorderGoalsRequest $request): RedirectResponse
+    public function reorder(ReorderGoalsRequest $request, ReorderGoals $action): RedirectResponse
     {
-        $household = $this->household($request);
-
-        foreach ($request->validated('ids') as $position => $id) {
-            Goal::query()->where('household_id', $household->id)->whereKey($id)->update(['sort_order' => $position]);
-        }
+        $action->handle($this->household($request), $request->validated('ids'));
 
         return back();
-    }
-
-    private function enableSavingsCategoryRollover(Goal $goal, User $user): void
-    {
-        if ($goal->type !== 'save_up' || $goal->linked_category_id === null) {
-            return;
-        }
-
-        $category = Category::query()->find($goal->linked_category_id);
-        if (! $category) {
-            return;
-        }
-
-        $now = now();
-        $this->setCategoryRollover->handle($category, true, $now->year, $now->month, $user);
     }
 }

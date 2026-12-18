@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Household;
 use App\Actions\Rules\ApplyPayeeRule;
 use App\Actions\Rules\CreatePayeeRule;
 use App\Actions\Rules\DeletePayeeRule;
+use App\Actions\Rules\PreviewPayeeRule;
 use App\Actions\Rules\ReorderPayeeRules;
 use App\Actions\Rules\UpdatePayeeRule;
 use App\Concerns\ResolvesHousehold;
@@ -14,8 +15,6 @@ use App\Http\Requests\Household\ReorderPayeeRulesRequest;
 use App\Http\Requests\Household\StorePayeeRuleRequest;
 use App\Http\Requests\Household\UpdatePayeeRuleRequest;
 use App\Models\PayeeRule;
-use App\Services\Payee\PayeeRuleService;
-use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,8 +24,6 @@ use Inertia\Response;
 class PayeeRuleController extends Controller
 {
     use ResolvesHousehold;
-
-    public function __construct(private PayeeRuleService $rules) {}
 
     public function index(Request $request): Response
     {
@@ -117,43 +114,8 @@ class PayeeRuleController extends Controller
         return back();
     }
 
-    public function preview(PreviewPayeeRuleRequest $request): JsonResponse
+    public function preview(PreviewPayeeRuleRequest $request, PreviewPayeeRule $action): JsonResponse
     {
-        $household = $this->household($request);
-        $data = $request->validated();
-
-        $draft = new PayeeRule([
-            'pattern' => $data['pattern'],
-            'category_id' => $data['category_id'] ?? null,
-            'rename_to' => $data['rename_to'] ?? null,
-            'hide_from_reports' => (bool) ($data['hide_from_reports'] ?? false),
-            'mark_for_review' => (bool) ($data['mark_for_review'] ?? false),
-        ]);
-
-        $categories = $household->categories()->pluck('name', 'id');
-
-        $matches = $this->rules->matchingTransactions($household, $data['pattern']);
-
-        $rows = $matches->take(50)->map(function ($transaction) use ($draft, $categories): array {
-            $after = $transaction->replicate();
-            $this->rules->applyTo($draft, $after);
-
-            return [
-                'id' => $transaction->id,
-                'date' => $transaction->date->toDateString(),
-                'amount' => Money::format($transaction->amount),
-                'payee_before' => $transaction->payee,
-                'payee_after' => $after->payee,
-                'category_before' => $transaction->category_id ? $categories[$transaction->category_id] ?? null : null,
-                'category_after' => $after->category_id ? $categories[$after->category_id] ?? null : null,
-                'hidden' => $after->excluded_from_reports,
-                'needs_review' => ! $after->reviewed,
-            ];
-        })->values();
-
-        return response()->json([
-            'total' => $matches->count(),
-            'rows' => $rows,
-        ]);
+        return response()->json($action->handle($this->household($request), $request->validated()));
     }
 }

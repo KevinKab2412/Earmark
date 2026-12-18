@@ -2,6 +2,11 @@
 
 namespace App\Http\Controllers\Household;
 
+use App\Actions\NetWorth\CreateFinancialPosition;
+use App\Actions\NetWorth\RecordValuation;
+use App\Actions\NetWorth\SaveHouseholdPlan;
+use App\Actions\NetWorth\ToggleValuationArchived;
+use App\Actions\NetWorth\UpdateValuation;
 use App\Concerns\ResolvesHousehold;
 use App\Enums\PositionClassification;
 use App\Enums\PositionPurpose;
@@ -17,7 +22,6 @@ use App\Services\NetWorth\SnapshotService;
 use App\Support\Money;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -94,107 +98,45 @@ class NetWorthController extends Controller
         ]);
     }
 
-    public function storePosition(StoreFinancialPositionRequest $request): RedirectResponse
+    public function storePosition(StoreFinancialPositionRequest $request, CreateFinancialPosition $action): RedirectResponse
     {
-        $household = $this->household($request);
-        $data = $request->validated();
-
-        DB::transaction(function () use ($household, $data, $request) {
-            $position = FinancialPosition::query()->create([
-                'household_id' => $household->id,
-                'name' => $data['name'],
-                'classification' => $data['classification'],
-                'purpose' => $data['purpose'],
-                'owner_user_id' => $data['owner_user_id'] ?? null,
-            ]);
-
-            $position->valuations()->create([
-                'amount' => $data['amount'],
-                'valued_at' => $data['valued_at'],
-                'created_by_user_id' => $request->user()->id,
-            ]);
-        });
+        $action->handle($request->validated(), $request->user(), $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Financial position added.')]);
 
         return to_route('household.net-worth.show');
     }
 
-    public function storeValuation(StoreValuationRequest $request, FinancialPosition $position): RedirectResponse
+    public function storeValuation(StoreValuationRequest $request, FinancialPosition $position, RecordValuation $action): RedirectResponse
     {
-        $household = $this->household($request);
-
-        abort_unless($position->household_id === $household->id, 403);
-
-        $position->valuations()->create([
-            ...$request->validated(),
-            'created_by_user_id' => $request->user()->id,
-        ]);
+        $action->handle($position, $request->validated(), $request->user(), $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Valuation recorded.')]);
 
         return to_route('household.net-worth.show');
     }
 
-    public function updateValuation(UpdateValuationRequest $request, Valuation $valuation): RedirectResponse
+    public function updateValuation(UpdateValuationRequest $request, Valuation $valuation, UpdateValuation $action): RedirectResponse
     {
-        $this->authorizeValuation($request, $valuation);
-
-        $valuation->update($request->validated());
+        $action->handle($valuation, $request->validated(), $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Valuation corrected.')]);
 
         return back();
     }
 
-    public function archiveValuation(Request $request, Valuation $valuation): RedirectResponse
+    public function archiveValuation(Request $request, Valuation $valuation, ToggleValuationArchived $action): RedirectResponse
     {
-        $this->authorizeValuation($request, $valuation);
-
-        $valuation->update(['archived' => ! $valuation->archived]);
+        $action->handle($valuation, $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Valuation updated.')]);
 
         return back();
     }
 
-    private function authorizeValuation(Request $request, Valuation $valuation): void
+    public function storePlan(StoreHouseholdPlanRequest $request, SaveHouseholdPlan $action): RedirectResponse
     {
-        abort_unless(
-            $valuation->financialPosition->household_id === $this->household($request)->id,
-            404,
-        );
-    }
-
-    public function storePlan(StoreHouseholdPlanRequest $request): RedirectResponse
-    {
-        $household = $this->household($request);
-        $data = $request->validated();
-
-        DB::transaction(function () use ($household, $data) {
-            $attributes = [
-                'target_cents' => $data['target_cents'],
-                'target_year' => $data['target_year'],
-                'inflation_bps' => $data['inflation_bps'],
-                'return_bps' => $data['return_bps'],
-                'windfall_cents' => $data['windfall_cents'] ?? 0,
-                'windfall_year' => $data['windfall_year'] ?? null,
-            ];
-
-            $plan = $household->plans()->latest()->first();
-            $plan
-                ? $plan->update($attributes)
-                : $plan = $household->plans()->create($attributes);
-
-            $plan->contributionPhases()->delete();
-
-            foreach ($data['phases'] as $index => $phase) {
-                $plan->contributionPhases()->create([
-                    ...$phase,
-                    'sort_order' => $index,
-                ]);
-            }
-        });
+        $action->handle($request->validated(), $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Household plan saved.')]);
 

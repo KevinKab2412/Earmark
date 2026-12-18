@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Household;
 
+use App\Actions\Transactions\AssignTransactionReview;
 use App\Actions\Transactions\CreateTransaction;
 use App\Actions\Transactions\DeleteTransaction;
 use App\Actions\Transactions\MarkTransactionsReviewed;
@@ -18,9 +19,7 @@ use App\Http\Requests\Household\UpdateTransactionRequest;
 use App\Models\Goal;
 use App\Models\Transaction;
 use App\Models\TransactionActivity;
-use App\Models\User;
 use App\Services\Payee\PayeeRuleService;
-use App\Services\Transaction\TransactionActivityLogger;
 use App\Services\Transaction\TransactionRegisterService;
 use App\Support\Money;
 use Illuminate\Http\JsonResponse;
@@ -259,8 +258,6 @@ class TransactionController extends Controller
         $household = $this->household($request);
 
         abort_unless($transaction->household_id === $household->id, 404);
-        abort_if($transaction->transfer_pair_id !== null, 422, 'Transfers are managed on the transfers page.');
-        abort_if($transaction->reconciled, 422, 'Reconciled transactions cannot be deleted.');
 
         $action->handle($transaction, $request->user());
 
@@ -278,16 +275,10 @@ class TransactionController extends Controller
         return back();
     }
 
-    public function assign(AssignReviewRequest $request, Transaction $transaction, TransactionActivityLogger $activity): RedirectResponse
+    public function assign(AssignReviewRequest $request, Transaction $transaction, AssignTransactionReview $action): RedirectResponse
     {
         $assigneeId = $request->validated('assignee_id');
-        $transaction->update(['review_assignee_id' => $assigneeId, 'reviewed' => false]);
-
-        $description = $assigneeId
-            ? sprintf("Assigned '%s' to %s for review", $transaction->payee, User::query()->whereKey($assigneeId)->value('name'))
-            : sprintf("Cleared the review assignment on '%s'", $transaction->payee);
-
-        $activity->log($transaction->household, $request->user(), $transaction, 'assigned', $description);
+        $action->handle($transaction, $assigneeId === null ? null : (int) $assigneeId, $request->user());
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Review assignment updated.')]);
 

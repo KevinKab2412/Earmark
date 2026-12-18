@@ -24,6 +24,8 @@ beforeEach(function (): void {
         'created_at' => '2026-01-01 00:00:00',
     ]);
     $this->service = app(CategoryBudgetService::class);
+    $this->household->categories()->where('name', 'Paychecks')->firstOrFail()
+        ->budgetPlans()->whereDate('effective_month', '2026-01-01')->update(['planned_amount' => 1_000_000]);
 });
 
 afterEach(function (): void {

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Household;
 
+use App\Actions\Registered\RecordRegisteredEvent;
 use App\Concerns\ResolvesHousehold;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Household\StoreRegisteredEventRequest;
@@ -18,20 +19,6 @@ class RegisteredController extends Controller
 {
     use ResolvesHousehold;
 
-    private const REGISTERED_TYPES = ['tfsa', 'rrsp', 'fhsa', 'resp', 'taxable_investment'];
-
-    /**
-     * Rough current-year annual limits (cents). These are estimates only until the
-     * versioned assumptions catalogue (#1258) supplies effective-dated values.
-     */
-    private const ESTIMATED_LIMITS = [
-        'tfsa' => 700000,
-        'rrsp' => 3210000,
-        'fhsa' => 800000,
-        'resp' => 0,
-        'taxable_investment' => 0,
-    ];
-
     public function __construct(private CanadianProgrammeService $programme) {}
 
     public function index(Request $request): Response
@@ -39,15 +26,9 @@ class RegisteredController extends Controller
         $household = $this->household($request);
         $year = (int) now()->year;
 
-        $accounts = $household->accounts()
-            ->whereIn('type', self::REGISTERED_TYPES)
-            ->where('archived', false)
-            ->with('owner:id,name')
-            ->orderBy('name')
-            ->get()
+        $accounts = $this->programme->registeredAccounts($household)
             ->map(function (Account $account) use ($year): array {
-                $limit = self::ESTIMATED_LIMITS[$account->type] ?? 0;
-                $room = $this->programme->room($account, $limit, $year);
+                $room = $this->programme->estimatedRoom($account, $year);
 
                 return [
                     'id' => $account->id,
@@ -91,15 +72,9 @@ class RegisteredController extends Controller
         ]);
     }
 
-    public function store(StoreRegisteredEventRequest $request): RedirectResponse
+    public function store(StoreRegisteredEventRequest $request, RecordRegisteredEvent $action): RedirectResponse
     {
-        $household = $this->household($request);
-
-        RegisteredAccountEvent::query()->create([
-            ...$request->validated(),
-            'household_id' => $household->id,
-            'created_by_user_id' => $request->user()->id,
-        ]);
+        $action->handle($request->validated(), $request->user(), $this->household($request));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Event recorded.')]);
 

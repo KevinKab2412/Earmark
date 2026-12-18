@@ -47,6 +47,9 @@ class Category extends Model
         'kind' => 'standard',
     ];
 
+    /**
+     * @return Attribute<string|null, never>
+     */
     protected function direction(): Attribute
     {
         return Attribute::get(fn (): ?string => $this->group?->direction);

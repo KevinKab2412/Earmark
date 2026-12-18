@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers\Household;
 
+use App\Actions\Dashboard\UpdateOverviewCards;
 use App\Concerns\ResolvesHousehold;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Household\UpdateOverviewCardsRequest;
-use App\Models\Category;
 use App\Models\Goal;
 use App\Models\Holding;
 use App\Models\RecurringSchedule;
@@ -41,21 +41,8 @@ class DashboardController extends Controller
         $household = $this->household($request);
         $year = (int) now()->year;
         $month = (int) now()->month;
-        $budgetCategories = $household->categories()
-            ->where('archived', false)
-            ->whereHas('group', fn ($query) => $query->whereIn('direction', ['income', 'expense']))
-            ->with('group:id,direction')
-            ->get();
-
-        $summaries = $this->budget->summariesForMonth($budgetCategories, $year, $month);
-        $budgetRows = $budgetCategories->map(function (Category $category) use ($summaries): array {
-            return [
-                'id' => $category->id,
-                'name' => $category->name,
-                'direction' => $category->group?->direction,
-                ...$summaries[$category->id],
-            ];
-        });
+        $budgetCategories = $this->budget->budgetCategoriesQuery($household)->get();
+        $budgetRows = $this->budget->monthRows($budgetCategories, $year, $month);
 
         $overspent = $budgetRows
             ->filter(fn (array $row): bool => $row['available'] < 0)
@@ -123,20 +110,18 @@ class DashboardController extends Controller
     }
 
     /**
-     * @param  Collection<int, array{id: string, name: string, direction: string, planned_amount: int, activity: int, carryover: int, opening_balance: int, available: int, rollover_enabled: bool}>  $budgetRows
+     * @param  Collection<int, covariant array{direction: ?string, planned_amount: int, activity: int, available: int}>  $budgetRows
      * @param  Collection<int, array{id: string, name: string, available: string}>  $overspent
      * @return array{planned: string, available: string, over_budget: list<array{id: string, name: string, available: string}>, groups: list<array{direction: string, label: string, planned: string, activity: string, remaining: string, progress: int, over_budget: bool}>}
      */
     private function budgetCard(Collection $budgetRows, Collection $overspent): array
     {
+        $totals = $this->budget->directionTotals($budgetRows);
         $groups = collect([
             ['direction' => 'income', 'label' => 'Income'],
             ['direction' => 'expense', 'label' => 'Expenses'],
-        ])->map(function (array $group) use ($budgetRows): array {
-            $rows = $budgetRows->where('direction', $group['direction']);
-            $planned = (int) $rows->sum('planned_amount');
-            $activity = (int) $rows->sum('activity');
-            $available = (int) $rows->sum('available');
+        ])->map(function (array $group) use ($totals): array {
+            ['planned' => $planned, 'activity' => $activity, 'available' => $available] = $totals[$group['direction']];
             $activityAmount = $group['direction'] === 'income'
                 ? max(0, $activity)
                 : max(0, -$activity);
@@ -258,10 +243,9 @@ class DashboardController extends Controller
         return $series;
     }
 
-    public function updateCards(UpdateOverviewCardsRequest $request): RedirectResponse
+    public function updateCards(UpdateOverviewCardsRequest $request, UpdateOverviewCards $action): RedirectResponse
     {
-        $household = $this->household($request);
-        $household->update(['overview_cards' => $request->validated('cards')]);
+        $action->handle($this->household($request), $request->validated('cards'));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Overview updated.')]);
 
