@@ -65,7 +65,10 @@ class ScenarioService
 
             $series[$band] = $points;
             $last = end($points);
-            $ending[$band] = ['nominal' => $last['nominal_cents'], 'real' => $last['real_cents']];
+
+            if ($last !== false) {
+                $ending[$band] = ['nominal' => $last['nominal_cents'], 'real' => $last['real_cents']];
+            }
         }
 
         return [

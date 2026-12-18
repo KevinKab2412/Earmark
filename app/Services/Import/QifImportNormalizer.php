@@ -120,7 +120,7 @@ class QifImportNormalizer
                 continue;
             }
 
-            if ($date !== false && $date->format($format) === $value) {
+            if ($date->format($format) === $value) {
                 return $date->format('Y-m-d');
             }
         }

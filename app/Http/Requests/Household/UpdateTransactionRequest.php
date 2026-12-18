@@ -55,7 +55,7 @@ class UpdateTransactionRequest extends FormRequest
             }
 
             $transaction = $this->route('transaction');
-            $category = Category::query()->with('group')->find($this->input('category_id'));
+            $category = Category::query()->with('group')->whereKey($this->input('category_id'))->first();
 
             if ($transaction instanceof Transaction && $transaction->is_split) {
                 $validator->errors()->add('goal_id', __('Split transactions cannot be linked to a savings goal.'));
@@ -69,7 +69,7 @@ class UpdateTransactionRequest extends FormRequest
                 return;
             }
 
-            $goal = Goal::query()->where('household_id', $this->household()->id)->find($goalId);
+            $goal = Goal::query()->where('household_id', $this->household()->id)->whereKey($goalId)->first();
 
             if ($goal?->linked_account_id !== null && $goal->linked_account_id !== $this->input('account_id')) {
                 $validator->errors()->add('goal_id', __('This goal is linked to a different account.'));

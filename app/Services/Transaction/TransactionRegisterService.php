@@ -52,19 +52,19 @@ class TransactionRegisterService
             $query->where('payee', 'like', '%'.$filters['payee'].'%');
         }
 
-        if (isset($filters['amount_min']) && $filters['amount_min'] !== null) {
+        if (isset($filters['amount_min'])) {
             $query->where('amount', '>=', (int) $filters['amount_min']);
         }
 
-        if (isset($filters['amount_max']) && $filters['amount_max'] !== null) {
+        if (isset($filters['amount_max'])) {
             $query->where('amount', '<=', (int) $filters['amount_max']);
         }
 
-        if (isset($filters['cleared']) && $filters['cleared'] !== null) {
+        if (isset($filters['cleared'])) {
             $query->where('cleared', (bool) $filters['cleared']);
         }
 
-        if (isset($filters['reviewed']) && $filters['reviewed'] !== null) {
+        if (isset($filters['reviewed'])) {
             $query->where('reviewed', (bool) $filters['reviewed']);
         }
 

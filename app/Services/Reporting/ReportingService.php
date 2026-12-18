@@ -111,7 +111,7 @@ class ReportingService
             ->groupBy('transaction_splits.category_id')
             ->toBase();
 
-        return DB::query()
+        return array_values(DB::query()
             ->fromSub($transactions->unionAll($splits), 'category_totals')
             ->leftJoin('categories', 'categories.id', '=', 'category_totals.category_id')
             ->leftJoin('category_groups', 'category_groups.id', '=', 'categories.category_group_id')
@@ -125,8 +125,7 @@ class ReportingService
                 'total_cents' => (int) $totals->sum('total_cents'),
             ])
             ->sortBy('total_cents')
-            ->values()
-            ->all();
+            ->all());
     }
 
     /**
@@ -136,7 +135,7 @@ class ReportingService
     public function drilldown(Household $household, array $filters, int $limit = 500): array
     {
         if (empty($filters['category_id'])) {
-            return $this->query($household, $filters)
+            return array_values($this->query($household, $filters)
                 ->with(['account:id,name', 'category:id,name'])
                 ->orderBy('date', 'desc')
                 ->orderBy('created_at', 'desc')
@@ -150,7 +149,7 @@ class ReportingService
                     'category' => $t->category?->name,
                     'amount_cents' => $t->amount,
                 ])
-                ->all();
+                ->all());
         }
 
         $transactions = $this->query($household, $filters)
@@ -187,16 +186,15 @@ class ReportingService
                 'id' => $split->id,
                 'date' => $split->transaction?->date->toDateString() ?? '',
                 'account' => $split->transaction?->account?->name,
-                'payee' => $split->transaction?->payee ?? '',
+                'payee' => $split->transaction->payee ?? '',
                 'category' => $split->category?->name,
                 'amount_cents' => $split->amount,
             ]);
 
-        return $transactions->concat($splits)
+        return array_values($transactions->concat($splits)
             ->sortByDesc('date')
             ->take($limit)
-            ->values()
-            ->all();
+            ->all());
     }
 
     /**

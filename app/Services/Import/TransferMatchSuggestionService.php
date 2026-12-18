@@ -86,14 +86,20 @@ class TransferMatchSuggestionService
                 $matches[] = $this->transactionPayload($row, $candidate);
             }
 
-            $suggestions[$row->id] = collect($matches)
-                ->sortBy(fn (array $match): string => sprintf('%02d|%s|%s', $match['days_apart'], $match['date'], $match['payee']))
-                ->take(3)
-                ->values()
-                ->all();
+            usort($matches, fn (array $a, array $b): int => $this->matchSortKey($a) <=> $this->matchSortKey($b));
+
+            $suggestions[$row->id] = array_slice($matches, 0, 3);
         }
 
         return $suggestions;
+    }
+
+    /**
+     * @param  array{days_apart: int, date: string, payee: string}  $match
+     */
+    private function matchSortKey(array $match): string
+    {
+        return sprintf('%02d|%s|%s', $match['days_apart'], $match['date'], $match['payee']);
     }
 
     public function findStagedCandidate(StagedTransaction $row, string $candidateId): ?StagedTransaction
@@ -224,7 +230,7 @@ class TransferMatchSuggestionService
             'date' => $candidate->date->toDateString(),
             'payee' => $candidate->payee,
             'amount' => (int) $candidate->amount,
-            'account' => $candidate->statementUpload?->account?->name ?? __('Another account'),
+            'account' => $candidate->statementUpload->account->name ?? __('Another account'),
             'days_apart' => $this->daysApart($row->date, $candidate->date),
         ];
     }
@@ -240,7 +246,7 @@ class TransferMatchSuggestionService
             'date' => $candidate->date->toDateString(),
             'payee' => $candidate->payee,
             'amount' => (int) $candidate->amount,
-            'account' => $candidate->account?->name ?? __('Another account'),
+            'account' => $candidate->account->name ?? __('Another account'),
             'days_apart' => $this->daysApart($row->date, $candidate->date),
         ];
     }

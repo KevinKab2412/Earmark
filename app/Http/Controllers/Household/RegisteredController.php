@@ -34,7 +34,7 @@ class RegisteredController extends Controller
                     'id' => $account->id,
                     'name' => $account->name,
                     'type' => $account->type,
-                    'owner' => $account->owner?->name ?? 'Joint',
+                    'owner' => $account->owner->name ?? 'Joint',
                     'contributions' => Money::format($this->programme->contributions($account, $year)),
                     'room' => [
                         'amount' => Money::format($room['amount']),

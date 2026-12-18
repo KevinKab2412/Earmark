@@ -159,9 +159,9 @@ class ReportController extends Controller
      */
     private function formatCategory(array $rows): array
     {
-        return collect($rows)->map(fn (array $r): array => [
+        return array_values(collect($rows)->map(fn (array $r): array => [
             'label' => $r['category'],
             'value' => Money::format($r['total_cents']),
-        ])->all();
+        ])->all());
     }
 }

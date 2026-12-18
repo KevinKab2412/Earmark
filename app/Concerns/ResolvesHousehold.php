@@ -12,7 +12,7 @@ trait ResolvesHousehold
         $user = $request?->user() ?? request()->user();
         $household = $user?->household();
 
-        abort_unless($household, 403, 'You must belong to a household.');
+        abort_if($household === null, 403, 'You must belong to a household.');
 
         $this->authorize('view', $household);
 

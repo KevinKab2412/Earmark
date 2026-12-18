@@ -74,8 +74,8 @@ class GoalController extends Controller
                     'linked_category_id' => $goal->linked_category_id,
                     'payment_category_id' => $goal->payment_category_id,
                     'linked_position_id' => $goal->linked_position_id,
-                    'linked_to' => $goal->category?->name ?? $goal->account?->name ?? $goal->position?->name,
-                    'linked_owner' => $goal->account !== null ? ($goal->account->owner?->name ?? __('Joint')) : null,
+                    'linked_to' => $goal->category->name ?? $goal->account->name ?? $goal->position?->name,
+                    'linked_owner' => $goal->account !== null ? ($goal->account->owner->name ?? __('Joint')) : null,
                     'payment_category' => $goal->paymentCategory?->name,
                     'payment_category_direction' => $goal->paymentCategory?->direction,
                     'linked_transfers' => $goal->transactions->map(fn (Transaction $transaction): array => [

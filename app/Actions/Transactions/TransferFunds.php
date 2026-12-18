@@ -15,7 +15,7 @@ class TransferFunds
     use AsAction;
 
     /**
-     * @param  array{date: string, from_account_id: string, to_account_id: string, category_id: string, amount: int, memo: ?string, goal_id?: ?string}  $data
+     * @param  array<string, mixed>  $data  Input validated by StoreTransferRequest.
      * @return array{0: Transaction, 1: Transaction}
      */
     public function handle(array $data, User $user, Household $household): array

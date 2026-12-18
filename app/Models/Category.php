@@ -10,6 +10,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property string|null $category_group_id Null on a new category until it is given a group.
+ * @property int|null $starting_balance Null on a new category until it is set; the column defaults to 0.
+ */
 class Category extends Model
 {
     /** @use HasFactory<CategoryFactory> */
@@ -52,7 +56,7 @@ class Category extends Model
      */
     protected function direction(): Attribute
     {
-        return Attribute::get(fn (): ?string => $this->group?->direction);
+        return Attribute::make(get: fn (): ?string => $this->group?->direction);
     }
 
     public function isBudgetable(): bool

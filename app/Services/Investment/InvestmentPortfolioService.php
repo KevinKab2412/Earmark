@@ -45,7 +45,7 @@ class InvestmentPortfolioService
         $holdings = $this->holdings($household);
         $total = (int) $holdings->sum('market_value_cents');
 
-        return $holdings
+        return array_values($holdings
             ->groupBy('asset_class')
             ->map(fn ($group, string $assetClass): array => [
                 'asset_class' => $assetClass,
@@ -53,8 +53,7 @@ class InvestmentPortfolioService
                 'actual_bps' => $total > 0 ? (int) round($group->sum('market_value_cents') / $total * 10000) : 0,
                 'target_bps' => (int) $group->sum('target_allocation_bps'),
             ])
-            ->values()
-            ->all();
+            ->all());
     }
 
     /**
