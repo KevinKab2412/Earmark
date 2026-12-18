@@ -53,7 +53,7 @@ class Household extends Model
     }
 
     /**
-     * @return BelongsToMany<User, $this>
+     * @return BelongsToMany<User, $this, HouseholdMembership>
      */
     public function members(): BelongsToMany
     {

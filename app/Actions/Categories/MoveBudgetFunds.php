@@ -9,7 +9,7 @@ use App\Models\User;
 class MoveBudgetFunds
 {
     /**
-     * @param  array{from_category_id: string, to_category_id: string, amount_cents: int, year: int, month: int, memo: ?string}  $data
+     * @param  array<string, mixed>  $data  Input validated by MoveCategoryBudgetRequest.
      */
     public function handle(array $data, User $user, Household $household): CategoryBudgetMove
     {

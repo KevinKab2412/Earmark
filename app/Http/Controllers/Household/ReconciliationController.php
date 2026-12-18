@@ -51,7 +51,7 @@ class ReconciliationController extends Controller
     {
         $household = $this->household($request);
         $data = $request->validated();
-        $account = Account::query()->where('household_id', $household->id)->findOrFail($data['account_id']);
+        $account = Account::query()->where('household_id', $household->id)->findOrFail($request->safe()->string('account_id')->value());
 
         $calculated = $this->reconciliation->calculatedBalance($account, $data['statement_date']);
         $discrepancy = $data['statement_balance'] - $calculated;
@@ -69,7 +69,7 @@ class ReconciliationController extends Controller
     {
         $household = $this->household($request);
         $data = $request->validated();
-        $account = Account::query()->where('household_id', $household->id)->findOrFail($data['account_id']);
+        $account = Account::query()->where('household_id', $household->id)->findOrFail($request->safe()->string('account_id')->value());
 
         $result = $action->handle($account, $data['statement_date'], $data['statement_balance'], $request->user());
 

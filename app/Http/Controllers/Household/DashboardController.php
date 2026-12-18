@@ -6,6 +6,7 @@ use App\Actions\Dashboard\UpdateOverviewCards;
 use App\Concerns\ResolvesHousehold;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Household\UpdateOverviewCardsRequest;
+use App\Models\Category;
 use App\Models\Goal;
 use App\Models\Holding;
 use App\Models\RecurringSchedule;
@@ -89,7 +90,7 @@ class DashboardController extends Controller
                 ],
                 'spending' => $this->spendingCard(
                     $household->id,
-                    $budgetCategories->where('direction', 'expense')->pluck('id')->all(),
+                    $budgetCategories->where('direction', 'expense')->map(fn (Category $category): string => $category->id)->values()->all(),
                 ),
                 'transactions' => [
                     'items' => $recentTransactions->map(fn (Transaction $transaction): array => [
@@ -99,7 +100,7 @@ class DashboardController extends Controller
                         'account' => $transaction->account->name,
                         'category' => $transaction->is_split
                             ? __('Split transaction')
-                            : ($transaction->category?->name ?? __('Uncategorized')),
+                            : ($transaction->category->name ?? __('Uncategorized')),
                         'category_icon' => $transaction->category?->icon,
                         'amount' => Money::format($transaction->amount),
                         'is_income' => $transaction->amount > 0,
@@ -117,7 +118,7 @@ class DashboardController extends Controller
     private function budgetCard(Collection $budgetRows, Collection $overspent): array
     {
         $totals = $this->budget->directionTotals($budgetRows);
-        $groups = collect([
+        $groups = array_values(collect([
             ['direction' => 'income', 'label' => 'Income'],
             ['direction' => 'expense', 'label' => 'Expenses'],
         ])->map(function (array $group) use ($totals): array {
@@ -135,12 +136,12 @@ class DashboardController extends Controller
                 'progress' => $planned > 0 ? (int) min(100, round($activityAmount / $planned * 100)) : 0,
                 'over_budget' => $group['direction'] === 'expense' && $remaining < 0,
             ];
-        })->all();
+        })->all());
 
         return [
             'planned' => Money::format((int) $budgetRows->sum('planned_amount')),
             'available' => Money::format((int) $budgetRows->sum('available')),
-            'over_budget' => $overspent->all(),
+            'over_budget' => array_values($overspent->all()),
             'groups' => $groups,
         ];
     }
@@ -151,7 +152,7 @@ class DashboardController extends Controller
      */
     private function goalItems(Collection $activeGoals): array
     {
-        return $activeGoals->map(function (Goal $goal): array {
+        return array_values($activeGoals->map(function (Goal $goal): array {
             $current = $goal->type === 'pay_down'
                 ? $this->goals->principal($goal)
                 : $this->goals->currentAmount($goal);
@@ -161,21 +162,21 @@ class DashboardController extends Controller
                 'id' => $goal->id,
                 'name' => $goal->name,
                 'type' => $goal->type,
-                'linked_to' => $goal->category?->name ?? $goal->account?->name ?? $goal->position?->name,
+                'linked_to' => $goal->category->name ?? $goal->account->name ?? $goal->position?->name,
                 'current' => Money::format($current),
                 'target' => Money::format($target),
                 'progress' => $goal->type === 'save_up' && $target > 0
                     ? (int) min(100, max(0, round($current / $target * 100)))
                     : 0,
             ];
-        })->all();
+        })->all());
     }
 
     /**
-     * @param  list<string>  $expenseCategoryIds
+     * @param  array<int, string>  $expenseCategoryIds
      * @return array{current_month: string, previous_month: string, current_total: string, previous_total: string, current_series: list<array{day: int, amount: int}>, previous_series: list<array{day: int, amount: int}>}
      */
-    private function spendingCard(string $householdId, array $expenseCategoryIds): array
+    private function spendingCard(int $householdId, array $expenseCategoryIds): array
     {
         $currentMonth = CarbonImmutable::now()->startOfMonth();
         $previousMonth = $currentMonth->subMonth();
@@ -207,7 +208,7 @@ class DashboardController extends Controller
                 ->get();
 
             foreach ($transactions->concat($splits) as $row) {
-                $day = CarbonImmutable::parse($row->day)->toDateString();
+                $day = CarbonImmutable::parse($row->getAttribute('day'))->toDateString();
                 $dailyAmounts[$day] = ($dailyAmounts[$day] ?? 0) + (int) $row->amount;
             }
         }

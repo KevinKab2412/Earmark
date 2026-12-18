@@ -5,6 +5,7 @@ namespace App\Services\Recurring;
 use App\Models\Household;
 use App\Models\RecurringSchedule;
 use App\Models\Transaction;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
 /**
@@ -42,7 +43,7 @@ class RecurringCashFlowService
                 continue;
             }
 
-            $dates = $transactions->pluck('date')->values();
+            $dates = $transactions->map(fn (Transaction $transaction): CarbonImmutable => $transaction->date)->values();
             $gaps = [];
 
             for ($i = 1; $i < $dates->count(); $i++) {
@@ -64,7 +65,7 @@ class RecurringCashFlowService
                 'amount_max' => (int) $amounts->max(),
                 'occurrences' => $transactions->count(),
                 'last_date' => $dates->last()->toDateString(),
-                'evidence_ids' => $transactions->pluck('id')->all(),
+                'evidence_ids' => array_values($transactions->map(fn (Transaction $transaction): string => $transaction->id)->all()),
             ];
         }
 

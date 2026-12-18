@@ -48,7 +48,7 @@ class TransferController extends Controller
                 'id' => $out->id,
                 'date' => $out->date->toDateString(),
                 'from' => $out->account?->name,
-                'to' => $in?->account?->name ?? '—',
+                'to' => $in->account->name ?? '—',
                 'from_account_id' => $out->account_id,
                 'to_account_id' => $in?->account_id,
                 'amount' => abs($out->amount),

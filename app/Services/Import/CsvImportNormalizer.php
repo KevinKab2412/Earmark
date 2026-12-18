@@ -90,10 +90,6 @@ class CsvImportNormalizer
             return null;
         }
 
-        if ($date === false) {
-            return null;
-        }
-
         // Reject loose parses (e.g. an overflowed month) by requiring a round-trip.
         if ($date->format($format) !== $raw) {
             return null;

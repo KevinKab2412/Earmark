@@ -11,7 +11,7 @@ class CreateCategoryGroup
     public function __construct(private CategoryService $categories) {}
 
     /**
-     * @param  array{name: string, direction: string}  $data
+     * @param  array<string, mixed>  $data  Input validated by StoreCategoryGroupRequest.
      */
     public function handle(array $data, Household $household): CategoryGroup
     {

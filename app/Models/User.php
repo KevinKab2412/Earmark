@@ -20,7 +20,7 @@ use Laravel\Passport\HasApiTokens;
 
 /**
  * @property int $id
- * @property int $account_slot_id
+ * @property int|null $account_slot_id
  * @property string $name
  * @property string $email
  * @property Carbon|null $email_verified_at
@@ -31,6 +31,7 @@ use Laravel\Passport\HasApiTokens;
  * @property string|null $remember_token
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
+ * @property-read HouseholdMembership|null $pivot Set when the user is loaded through Household::members().
  */
 #[Fillable(['name', 'email', 'password'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'account_slot_id'])]

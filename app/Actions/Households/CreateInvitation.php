@@ -13,7 +13,7 @@ class CreateInvitation
     use AsAction;
 
     /**
-     * @param  array{email: string, role: string}  $data
+     * @param  array<string, mixed>  $data  Input validated by StoreInvitationRequest.
      */
     public function handle(array $data, Household $household, User $invitedBy): HouseholdInvitation
     {

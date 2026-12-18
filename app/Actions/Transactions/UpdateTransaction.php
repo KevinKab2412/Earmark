@@ -21,7 +21,7 @@ class UpdateTransaction
     public function __construct(private TransactionActivityLogger $activity) {}
 
     /**
-     * @param  array{date: string, account_id: string, payee: string, category_id: ?string, amount: int, memo: ?string, cleared: bool, reviewed: bool}  $data
+     * @param  array<string, mixed>  $data  Input validated by UpdateTransactionRequest.
      */
     public function handle(Transaction $transaction, array $data, User $user): Transaction
     {

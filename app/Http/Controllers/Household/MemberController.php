@@ -32,7 +32,7 @@ class MemberController extends Controller
                     'id' => $member->id,
                     'name' => $member->name,
                     'email' => $member->email,
-                    'role' => $role instanceof HouseholdRole ? $role->label() : HouseholdRole::from((string) $role)->label(),
+                    'role' => $role->label(),
                 ];
             });
 

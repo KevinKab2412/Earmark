@@ -51,7 +51,7 @@ class StoreTransferRequest extends FormRequest
                 return;
             }
 
-            $goal = Goal::query()->where('household_id', $this->household()->id)->find($goalId);
+            $goal = Goal::query()->where('household_id', $this->household()->id)->whereKey($goalId)->first();
 
             if ($goal?->linked_account_id !== null && $goal->linked_account_id !== $toAccountId) {
                 $validator->errors()->add('goal_id', __('This goal is linked to a different account.'));

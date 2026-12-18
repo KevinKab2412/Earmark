@@ -18,7 +18,7 @@ class UpdateTransfer
     use AsAction;
 
     /**
-     * @param  array{date: string, from_account_id: string, to_account_id: string, category_id: string, amount: int, memo: ?string, goal_id?: ?string}  $data
+     * @param  array<string, mixed>  $data  Input validated by UpdateTransferRequest.
      */
     public function handle(Transaction $outflow, array $data, User $user): void
     {

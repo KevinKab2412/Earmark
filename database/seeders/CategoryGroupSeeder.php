@@ -32,7 +32,8 @@ class CategoryGroupSeeder extends Seeder
     public function run(?Household $household = null): void
     {
         $households = $household ? collect([$household]) : Household::query()->get();
-        $effectiveMonth = CarbonImmutable::now()->startOfMonth()->toDateString();
+        $startOfMonth = CarbonImmutable::now()->startOfMonth();
+        $effectiveMonth = $startOfMonth->toDateString();
 
         foreach ($households as $target) {
             foreach ($this->defaults as $definition) {
@@ -49,7 +50,7 @@ class CategoryGroupSeeder extends Seeder
                 foreach ($definition['categories'] as $sortOrder => $name) {
                     $category = Category::query()->firstOrNew(['household_id' => $target->id, 'name' => $name]);
                     if ($category->starting_month === null) {
-                        $category->starting_month = $effectiveMonth;
+                        $category->starting_month = $startOfMonth;
                     }
                     if ($category->starting_balance === null) {
                         $category->starting_balance = 0;

@@ -97,7 +97,7 @@ class ProjectionService
             fn (ContributionPhase $phase) => $year >= $phase->start_year && $year <= $phase->end_year,
         );
 
-        return $phase?->annual_contribution_cents ?? 0;
+        return $phase->annual_contribution_cents ?? 0;
     }
 
     public function applyBps(int $cents, int $bps): int
@@ -127,7 +127,7 @@ class ProjectionService
     {
         $years = collect($series['base'])->pluck('year');
 
-        return $years->map(function (int $year) use ($series) {
+        return array_values($years->map(function (int $year) use ($series) {
             $row = ['year' => $year];
 
             foreach ($series as $key => $points) {
@@ -137,6 +137,6 @@ class ProjectionService
             }
 
             return $row;
-        })->values()->all();
+        })->all());
     }
 }

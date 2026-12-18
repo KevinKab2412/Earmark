@@ -36,17 +36,17 @@ class SnapshotService
             return [
                 'position' => $position,
                 'valuation' => $valuation,
-                'amount' => $valuation?->amount ?? 0,
+                'amount' => $valuation->amount ?? 0,
             ];
         });
 
         $totals = $this->totals($rows);
 
         $valued = $rows->pluck('valuation')->filter();
-        $oldest = $valued->min(fn (Valuation $valuation) => $valuation->valued_at?->toDateString());
-        $newest = $valued->max(fn (Valuation $valuation) => $valuation->valued_at?->toDateString());
+        $oldest = $valued->min(fn (Valuation $valuation) => $valuation->valued_at->toDateString());
+        $newest = $valued->max(fn (Valuation $valuation) => $valuation->valued_at->toDateString());
         $staleCount = $valued
-            ->filter(fn (Valuation $valuation) => $valuation->valued_at?->toDateString() < $staleBefore)
+            ->filter(fn (Valuation $valuation) => $valuation->valued_at->toDateString() < $staleBefore)
             ->count();
 
         $status = match (true) {
@@ -142,8 +142,7 @@ class SnapshotService
     {
         return $position->valuations
             ->reject(fn (Valuation $valuation) => $valuation->archived)
-            ->filter(fn (Valuation $valuation) => $valuation->valued_at !== null
-                && $valuation->valued_at->toDateString() <= $asOf->toDateString())
+            ->filter(fn (Valuation $valuation) => $valuation->valued_at->toDateString() <= $asOf->toDateString())
             ->sortBy([
                 ['valued_at', 'desc'],
                 ['id', 'desc'],

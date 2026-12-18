@@ -25,7 +25,7 @@ class CategoryService
     }
 
     /**
-     * @param  array{name: string, category_group_id: string, icon?: ?string, starting_month?: ?string, starting_balance_cents?: int, year?: int|string, month?: int|string}  $data
+     * @param  array<string, mixed>  $data
      */
     public function create(array $data, Household $household): Category
     {
@@ -57,7 +57,7 @@ class CategoryService
     }
 
     /**
-     * @param  array{name: string, direction: string}  $data
+     * @param  array<string, mixed>  $data
      */
     public function createGroup(array $data, Household $household): CategoryGroup
     {
@@ -71,7 +71,7 @@ class CategoryService
     }
 
     /**
-     * @param  array{name: string, category_group_id: string, icon?: ?string, starting_month?: ?string, starting_balance_cents?: int}  $data
+     * @param  array<string, mixed>  $data
      */
     public function update(array $data, Category $category, Household $household): Category
     {
@@ -118,7 +118,9 @@ class CategoryService
         return $category;
     }
 
-    /** @param array{name: string} $data */
+    /**
+     * @param  array<string, mixed>  $data
+     */
     public function updateGroup(array $data, CategoryGroup $categoryGroup, Household $household): CategoryGroup
     {
         abort_unless($categoryGroup->household_id === $household->id, 404);

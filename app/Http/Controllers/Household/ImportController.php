@@ -60,6 +60,39 @@ class ImportController extends Controller
         return to_route('household.import.review', $upload);
     }
 
+    /**
+     * One staged row as the review screen shows it.
+     *
+     * @param  list<array{id: string, type: 'staged'|'transaction', date: string, payee: string, amount: int, account: string, days_apart: int}>  $transferMatches
+     * @return array<string, mixed>
+     */
+    private function reviewRow(StagedTransaction $row, array $transferMatches): array
+    {
+        return [
+            'id' => $row->id,
+            'date' => $row->date->toDateString(),
+            'payee' => $row->payee,
+            'raw_payee' => $row->raw_payee,
+            'amount' => $row->amount,
+            'amount_formatted' => Money::format($row->amount),
+            'status' => $row->status,
+            'accept' => $row->accept,
+            'is_possible_duplicate' => $row->is_possible_duplicate,
+            'duplicate_reason' => $row->duplicate_reason,
+            'is_split' => $row->is_split,
+            'final_category_id' => $row->final_category_id,
+            'transfer_pair_id' => $row->transfer_pair_id,
+            'transfer_match_staged_transaction_id' => $row->transfer_match_staged_transaction_id,
+            'transfer_match_transaction_id' => $row->transfer_match_transaction_id,
+            'transfer_matches' => $transferMatches,
+            'splits' => $row->splits->map(fn ($split): array => [
+                'category_id' => $split->category_id,
+                'amount' => $split->amount,
+                'memo' => $split->memo,
+            ])->values(),
+        ];
+    }
+
     private function flashStagingResult(StatementUpload $upload, NormalizationResult $result): void
     {
         $duplicates = $upload->stagedTransactions()->where('is_possible_duplicate', true)->count();
@@ -87,29 +120,7 @@ class ImportController extends Controller
             ->get();
         $transferMatches = $this->transferMatches->forRows($stagedRows);
 
-        $rows = $stagedRows->map(fn (StagedTransaction $row): array => [
-            'id' => $row->id,
-            'date' => $row->date->toDateString(),
-            'payee' => $row->payee,
-            'raw_payee' => $row->raw_payee,
-            'amount' => $row->amount,
-            'amount_formatted' => Money::format($row->amount),
-            'status' => $row->status,
-            'accept' => $row->accept,
-            'is_possible_duplicate' => $row->is_possible_duplicate,
-            'duplicate_reason' => $row->duplicate_reason,
-            'is_split' => $row->is_split,
-            'final_category_id' => $row->final_category_id,
-            'transfer_pair_id' => $row->transfer_pair_id,
-            'transfer_match_staged_transaction_id' => $row->transfer_match_staged_transaction_id,
-            'transfer_match_transaction_id' => $row->transfer_match_transaction_id,
-            'transfer_matches' => $transferMatches[$row->id] ?? [],
-            'splits' => $row->splits->map(fn ($split): array => [
-                'category_id' => $split->category_id,
-                'amount' => $split->amount,
-                'memo' => $split->memo,
-            ])->values(),
-        ]);
+        $rows = $stagedRows->map(fn (StagedTransaction $row): array => $this->reviewRow($row, $transferMatches[$row->id] ?? []));
 
         return Inertia::render('household/ImportReview', [
             'upload' => [

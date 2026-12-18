@@ -16,7 +16,7 @@ class Goal extends Model
 
     public const TYPES = ['save_up', 'pay_down'];
 
-    public static function anotherActiveSavingsGoalExists(string $householdId, string $categoryId, ?string $exceptGoalId = null): bool
+    public static function anotherActiveSavingsGoalExists(int $householdId, string $categoryId, ?string $exceptGoalId = null): bool
     {
         return static::query()
             ->where('household_id', $householdId)
@@ -29,7 +29,7 @@ class Goal extends Model
             ->exists();
     }
 
-    public static function anotherActiveSavingsGoalExistsForAccount(string $householdId, string $accountId, ?string $exceptGoalId = null): bool
+    public static function anotherActiveSavingsGoalExistsForAccount(int $householdId, string $accountId, ?string $exceptGoalId = null): bool
     {
         return static::query()
             ->where('household_id', $householdId)

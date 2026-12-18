@@ -71,7 +71,7 @@ class OfxImportNormalizer
     {
         preg_match_all('/<STMTTRN>(.*?)<\/STMTTRN>/is', $content, $matches);
 
-        return $matches[1] ?? [];
+        return $matches[1];
     }
 
     /**
@@ -105,7 +105,7 @@ class OfxImportNormalizer
             return null;
         }
 
-        if ($date === false || $date->format('Ymd') !== $matches[1]) {
+        if ($date->format('Ymd') !== $matches[1]) {
             return null;
         }
 

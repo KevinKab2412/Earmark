@@ -160,8 +160,8 @@ class PlanController extends Controller
                 'date' => $transaction->date->toDateString(),
                 'payee' => $transaction->payee,
                 'account' => $transaction->account?->name,
-                'amount' => Money::format((int) ($transaction->category_split_amount ?? $transaction->amount)),
-                'split' => $transaction->category_split_amount !== null,
+                'amount' => Money::format((int) ($transaction->getAttribute('category_split_amount') ?? $transaction->amount)),
+                'split' => $transaction->getAttribute('category_split_amount') !== null,
             ]);
 
         $summary = $category->isBudgetable()
