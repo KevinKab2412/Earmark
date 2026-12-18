@@ -79,6 +79,27 @@ The command prompts for a password without echoing it. To supply one non-interac
 
 Open [http://localhost:8000](http://localhost:8000) and sign in. The second member joins from Household settings through an invite URL (`/register?invite=<code>`).
 
+## Connecting an agent
+
+An agent such as Hermes uses Earmark through the MCP endpoint at `/mcp/earmark`. It signs in with OAuth
+(Laravel Passport), so there is no shared secret to copy around. Set these in `.env` first:
+
+| Variable               | Purpose                                                                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MCP_USER_EMAIL`       | The one account that may connect an agent. It must also be in `AUTH_ALLOWLIST`. Leave empty to keep the endpoint off.                                   |
+| `PASSPORT_PRIVATE_KEY` | Signs the agents' sign-in tokens. Make a pair with `php artisan passport:keys`, then paste both keys into the environment. Keep the private key secret. |
+| `PASSPORT_PUBLIC_KEY`  | Checks those tokens.                                                                                                                                    |
+
+Then:
+
+1. Point the agent at `https://<your-app>/mcp/earmark`. Its first request gets a 401 that says where to sign in.
+2. The agent registers itself and opens Earmark in your browser. Sign in as `MCP_USER_EMAIL` and approve it.
+3. The agent keeps a token for one hour and renews it for up to 90 days while it stays in use.
+
+Only agents that receive the sign-in callback on their own machine (`http://127.0.0.1` or
+`http://localhost`) can register. To disconnect every agent at once, for example after losing a laptop, run
+`php artisan mcp:revoke`.
+
 ## Tests and checks
 
 ```bash

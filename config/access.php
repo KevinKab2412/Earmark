@@ -26,13 +26,11 @@ return [
     | MCP Server Access
     |--------------------------------------------------------------------------
     |
-    | The /mcp/earmark endpoint accepts one static bearer token and acts as the
-    | account with MCP_USER_EMAIL, which must also be on the allowlist above.
-    | An empty token rejects every request (fail closed).
+    | The /mcp/earmark endpoint accepts Passport tokens that the account with
+    | MCP_USER_EMAIL approved in the browser. That account must also be on the
+    | allowlist above. An empty value rejects every request (fail closed).
     |
     */
-
-    'mcp_bearer_token' => (string) env('MCP_BEARER_TOKEN', ''),
 
     'mcp_user_email' => mb_strtolower(trim((string) env('MCP_USER_EMAIL', ''))),
 
