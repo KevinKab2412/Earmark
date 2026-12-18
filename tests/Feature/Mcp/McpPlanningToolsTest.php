@@ -37,6 +37,7 @@ use App\Models\SavedReport;
 use App\Models\Scenario;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Support\Money;
 
 beforeEach(function (): void {
     $this->user = User::factory()->create();
@@ -229,4 +230,38 @@ test('members_read lists members and pending invitations without invite links', 
         ->assertStructuredContentPath('your_role', 'owner')
         ->assertStructuredContentPath('pending_invitations.0.email', 'partner@example.test')
         ->assertStructuredContentMissingPath('pending_invitations.0.code');
+});
+
+test('plan_read and dashboard_read report the same budget figures as the web pages', function () {
+    $month = now()->startOfMonth();
+    $paychecks = $this->household->categories()->where('name', 'Paychecks')->firstOrFail();
+    $expense = $this->household->categories()
+        ->where('archived', false)
+        ->whereHas('group', fn ($query) => $query->where('direction', 'expense'))
+        ->firstOrFail();
+
+    foreach ([[$paychecks, 500_000], [$expense, 120_000]] as [$category, $cents]) {
+        EarmarkServer::actingAs($this->user)->tool(PlanWriteTool::class, [
+            'action' => 'set_budget', 'id' => $category->id, 'amount' => number_format($cents / 100, 2, '.', ''), 'amount_cents' => $cents,
+            'year' => $month->year, 'month' => $month->month, 'apply_to_future_months' => false,
+        ])->assertOk();
+    }
+
+    $this->actingAs($this->user);
+    $plan = $this->get(route('household.plan.index'))->viewData('page')['props']['budgetSummary'];
+    $budgetCard = $this->get(route('dashboard'))->viewData('page')['props']['cards']['budget'];
+
+    expect($plan['left_to_budget_cents'])->toBe(380_000)
+        ->and($budgetCard['groups'][0]['planned'])->toBe(Money::format(500_000))
+        ->and($budgetCard['groups'][1]['planned'])->toBe(Money::format(120_000));
+
+    EarmarkServer::actingAs($this->user)->tool(PlanReadTool::class, ['action' => 'month', 'year' => $month->year, 'month' => $month->month])
+        ->assertOk()
+        ->assertStructuredContentPath('summary.left_to_budget_cents', $plan['left_to_budget_cents'])
+        ->assertStructuredContentPath('summary.income_planned_cents', $plan['income']['planned_cents'])
+        ->assertStructuredContentPath('summary.expense_planned_cents', $plan['expenses']['planned_cents']);
+    EarmarkServer::actingAs($this->user)->tool(DashboardReadTool::class)
+        ->assertOk()
+        ->assertStructuredContentPath('budget.income.planned_cents', 500_000)
+        ->assertStructuredContentPath('budget.expense.planned_cents', 120_000);
 });

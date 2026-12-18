@@ -26,15 +26,9 @@ class RegisteredController extends Controller
         $household = $this->household($request);
         $year = (int) now()->year;
 
-        $accounts = $household->accounts()
-            ->whereIn('type', CanadianProgrammeService::REGISTERED_TYPES)
-            ->where('archived', false)
-            ->with('owner:id,name')
-            ->orderBy('name')
-            ->get()
+        $accounts = $this->programme->registeredAccounts($household)
             ->map(function (Account $account) use ($year): array {
-                $limit = CanadianProgrammeService::ESTIMATED_LIMITS[$account->type] ?? 0;
-                $room = $this->programme->room($account, $limit, $year);
+                $room = $this->programme->estimatedRoom($account, $year);
 
                 return [
                     'id' => $account->id,

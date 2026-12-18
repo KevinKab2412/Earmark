@@ -4,7 +4,6 @@ namespace App\Mcp\Tools;
 
 use App\Http\Controllers\Household\DashboardController;
 use App\Mcp\Tools\Concerns\ShapesTransactions;
-use App\Models\Category;
 use App\Models\Goal;
 use App\Models\Holding;
 use App\Models\Household;
@@ -39,23 +38,12 @@ class DashboardReadTool extends EarmarkTool
     {
         $year = (int) now()->year;
         $month = (int) now()->month;
-        $categories = $household->categories()
-            ->where('archived', false)
-            ->whereHas('group', fn ($query) => $query->whereIn('direction', ['income', 'expense']))
-            ->with('group:id,direction')
-            ->get();
-        $summaries = $this->budget->summariesForMonth($categories, $year, $month);
-        $rows = $categories->map(fn (Category $category): array => [
-            'id' => $category->id,
-            'name' => $category->name,
-            'direction' => $category->group?->direction,
-            ...$summaries[$category->id],
-        ]);
-        $budget = collect(['income', 'expense'])->mapWithKeys(fn (string $direction): array => [$direction => [
-            'planned_cents' => (int) $rows->where('direction', $direction)->sum('planned_amount'),
-            'activity_cents' => (int) $rows->where('direction', $direction)->sum('activity'),
-            'available_cents' => (int) $rows->where('direction', $direction)->sum('available'),
-        ]])->all();
+        $rows = $this->budget->monthRows($this->budget->budgetCategoriesQuery($household)->get(), $year, $month);
+        $budget = array_map(fn (array $totals): array => [
+            'planned_cents' => $totals['planned'],
+            'activity_cents' => $totals['activity'],
+            'available_cents' => $totals['available'],
+        ], $this->budget->directionTotals($rows));
         $snapshot = $this->snapshot->forHousehold($household);
         $plan = $household->plans()->latest()->first();
         $storedCards = $household->overview_cards;

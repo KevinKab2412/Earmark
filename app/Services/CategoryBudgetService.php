@@ -5,19 +5,95 @@ namespace App\Services;
 use App\Models\Category;
 use App\Models\CategoryBudgetMove;
 use App\Models\CategoryBudgetPlan;
+use App\Models\CategoryGroup;
 use App\Models\CategoryRolloverSetting;
+use App\Models\Household;
 use App\Models\Transaction;
 use App\Models\TransactionSplit;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection as ModelCollection;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 
 /**
  * @phpstan-type BudgetSummary array{planned_amount: int, activity: int, carryover: int, opening_balance: int, available: int, rollover_enabled: bool}
+ * @phpstan-type BudgetRow array{id: string, name: string, direction: ?string, planned_amount: int, activity: int, carryover: int, opening_balance: int, available: int, rollover_enabled: bool}
+ * @phpstan-type DirectionTotals array{planned: int, activity: int, available: int}
  */
 class CategoryBudgetService
 {
+    /**
+     * The categories the dashboard and reports budget against: unarchived, in an income or expense group.
+     *
+     * @return HasMany<Category, Household>
+     */
+    public function budgetCategoriesQuery(Household $household): HasMany
+    {
+        return $household->categories()
+            ->where('archived', false)
+            ->whereHas('group', fn ($query) => $query->whereIn('direction', ['income', 'expense']))
+            ->with('group:id,direction');
+    }
+
+    /**
+     * One row per category with its figures for the month, in cents.
+     *
+     * @param  Collection<int, Category>  $categories
+     * @return Collection<int, covariant BudgetRow>
+     */
+    public function monthRows(Collection $categories, int $year, int $month): Collection
+    {
+        $summaries = $this->summariesForMonth($categories, $year, $month);
+
+        return $categories->map(fn (Category $category): array => [
+            'id' => $category->id,
+            'name' => $category->name,
+            'direction' => $category->group?->direction,
+            ...$summaries[$category->id],
+        ]);
+    }
+
+    /**
+     * @param  Collection<int, covariant array{direction: ?string, planned_amount: int, activity: int, available: int}>  $rows
+     * @return array{income: DirectionTotals, expense: DirectionTotals}
+     */
+    public function directionTotals(Collection $rows): array
+    {
+        $totals = fn (string $direction): array => [
+            'planned' => (int) $rows->where('direction', $direction)->sum('planned_amount'),
+            'activity' => (int) $rows->where('direction', $direction)->sum('activity'),
+            'available' => (int) $rows->where('direction', $direction)->sum('available'),
+        ];
+
+        return ['income' => $totals('income'), 'expense' => $totals('expense')];
+    }
+
+    /**
+     * Unarchived groups with their unarchived categories, in the plan page's order.
+     *
+     * @return ModelCollection<int, CategoryGroup>
+     */
+    public function planGroups(Household $household): ModelCollection
+    {
+        return $household->categoryGroups()
+            ->where('archived', false)
+            ->with(['categories' => function ($query): void {
+                $query->where('archived', false)->with('group:id,direction')->orderBy('sort_order')->orderBy('name');
+            }])
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
+    }
+
+    /**
+     * Money still to be given a job this month: the larger of planned and received income, less planned expenses.
+     */
+    public static function leftToBudget(int $incomePlanned, int $incomeReceived, int $expensePlanned): int
+    {
+        return max($incomePlanned, $incomeReceived) - $expensePlanned;
+    }
+
     /**
      * @return BudgetSummary
      */

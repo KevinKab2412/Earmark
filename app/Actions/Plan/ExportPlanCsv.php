@@ -24,14 +24,7 @@ class ExportPlanCsv
      */
     public function handle(Household $household, CarbonImmutable $month): array
     {
-        $groups = $household->categoryGroups()
-            ->where('archived', false)
-            ->with(['categories' => function ($query): void {
-                $query->where('archived', false)->with('group:id,direction')->orderBy('sort_order')->orderBy('name');
-            }])
-            ->orderBy('sort_order')
-            ->orderBy('name')
-            ->get();
+        $groups = $this->budget->planGroups($household);
 
         $handle = fopen('php://temp', 'r+');
 

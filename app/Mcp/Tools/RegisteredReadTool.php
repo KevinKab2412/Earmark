@@ -26,14 +26,9 @@ class RegisteredReadTool extends EarmarkTool
     {
         $year = (int) now()->year;
 
-        $accounts = $household->accounts()
-            ->whereIn('type', CanadianProgrammeService::REGISTERED_TYPES)
-            ->where('archived', false)
-            ->with('owner:id,name')
-            ->orderBy('name')
-            ->get()
+        $accounts = $this->programme->registeredAccounts($household)
             ->map(function (Account $account) use ($year): array {
-                $room = $this->programme->room($account, CanadianProgrammeService::ESTIMATED_LIMITS[$account->type] ?? 0, $year);
+                $room = $this->programme->estimatedRoom($account, $year);
 
                 return [
                     'id' => $account->id,

@@ -40,12 +40,7 @@ class PlanReadTool extends EarmarkTool
 
     private function monthPlan(Household $household, CarbonImmutable $month): ResponseFactory
     {
-        $groups = $household->categoryGroups()
-            ->where('archived', false)
-            ->with(['categories' => fn ($query) => $query->where('archived', false)->with('group:id,direction')->orderBy('sort_order')->orderBy('name')])
-            ->orderBy('sort_order')
-            ->orderBy('name')
-            ->get();
+        $groups = $this->budget->planGroups($household);
         $summaries = $this->budget->summariesForMonth($groups->flatMap(fn (CategoryGroup $group) => $group->categories), $month->year, $month->month);
 
         $planGroups = $groups->map(fn (CategoryGroup $group): array => [
@@ -75,7 +70,7 @@ class PlanReadTool extends EarmarkTool
             'month' => $month->month,
             'groups' => $planGroups->all(),
             'summary' => [
-                'left_to_budget_cents' => max($incomePlanned, $incomeActual) - $expensePlanned,
+                'left_to_budget_cents' => CategoryBudgetService::leftToBudget($incomePlanned, $incomeActual, $expensePlanned),
                 'income_planned_cents' => $incomePlanned,
                 'income_actual_cents' => $incomeActual,
                 'expense_planned_cents' => $expensePlanned,

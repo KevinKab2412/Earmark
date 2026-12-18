@@ -58,17 +58,11 @@ class ExportReportCsv
      */
     public function budgetRows(Household $household, array $filters): array
     {
-        $categories = $household->categories()
-            ->where('archived', false)
-            ->whereHas('group', fn ($query) => $query->whereIn('direction', ['income', 'expense']))
-            ->with('group:id,direction')
-            ->orderBy('name')
-            ->get();
-        $summaries = $this->budget->summariesForMonth($categories, $filters['year'], $filters['month']);
+        $categories = $this->budget->budgetCategoriesQuery($household)->orderBy('name')->get();
 
-        return array_values($categories->map(fn (Category $category): array => [
-            'label' => $category->name,
-            'value' => Money::format($summaries[$category->id]['available']),
+        return array_values($this->budget->monthRows($categories, $filters['year'], $filters['month'])->map(fn (array $row): array => [
+            'label' => $row['name'],
+            'value' => Money::format($row['available']),
         ])->all());
     }
 

@@ -38,14 +38,7 @@ class PlanController extends Controller
     {
         $household = $this->household($request);
         $cursor = $this->cursor($request);
-        $groups = $household->categoryGroups()
-            ->where('archived', false)
-            ->with(['categories' => function ($query): void {
-                $query->where('archived', false)->with('group:id,direction')->orderBy('sort_order')->orderBy('name');
-            }])
-            ->orderBy('sort_order')
-            ->orderBy('name')
-            ->get();
+        $groups = $this->budget->planGroups($household);
 
         $summaries = $this->budget->summariesForMonth(
             $groups->flatMap(fn (CategoryGroup $group) => $group->categories),
@@ -93,8 +86,8 @@ class PlanController extends Controller
         $expenses = $categories->where('direction', 'expense')->values();
         $incomePlanned = (int) $income->sum('planned_cents');
         $incomeReceived = (int) $income->sum('activity_cents');
-        $budgetableIncome = max($incomePlanned, $incomeReceived);
         $expensePlanned = (int) $expenses->sum('planned_cents');
+        $leftToBudget = CategoryBudgetService::leftToBudget($incomePlanned, $incomeReceived, $expensePlanned);
         $previous = $cursor->subMonth();
         $next = $cursor->addMonth();
 
@@ -113,8 +106,8 @@ class PlanController extends Controller
                 'available' => Money::format($categories->sum('available_cents')),
             ],
             'budgetSummary' => [
-                'left_to_budget' => Money::format($budgetableIncome - $expensePlanned),
-                'left_to_budget_cents' => $budgetableIncome - $expensePlanned,
+                'left_to_budget' => Money::format($leftToBudget),
+                'left_to_budget_cents' => $leftToBudget,
                 'income' => [
                     'planned' => Money::format($incomePlanned),
                     'planned_cents' => $incomePlanned,

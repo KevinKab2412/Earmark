@@ -82,18 +82,12 @@ class ReportsReadTool extends EarmarkTool
      */
     private function budgetRows(Household $household, array $filters): array
     {
-        $categories = $household->categories()
-            ->where('archived', false)
-            ->whereHas('group', fn ($query) => $query->whereIn('direction', ['income', 'expense']))
-            ->with('group:id,direction')
-            ->orderBy('name')
-            ->get();
-        $summaries = $this->budget->summariesForMonth($categories, $filters['year'], $filters['month']);
+        $categories = $this->budget->budgetCategoriesQuery($household)->orderBy('name')->get();
 
-        return array_values($categories->map(fn (Category $category): array => [
-            'category_id' => $category->id,
-            'category' => $category->name,
-            'available_cents' => $summaries[$category->id]['available'],
+        return array_values($this->budget->monthRows($categories, $filters['year'], $filters['month'])->map(fn (array $row): array => [
+            'category_id' => $row['id'],
+            'category' => $row['name'],
+            'available_cents' => $row['available'],
         ])->all());
     }
 
